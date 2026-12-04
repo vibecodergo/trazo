@@ -80,6 +80,7 @@ fn new_pixmap(w: u32, h: u32) -> Pixmap {
 /// Rasteriza las formas visibles (fondo a frente) vistas con `camera` en un
 /// pixmap de `width_px` x `height_px` (transparente). Si `draw_background`, pinta
 /// primero la mesa de trabajo (0,0)-(width,height) con `doc.background`.
+/// Las formas que quedan fuera del pixmap se descartan sin rasterizar.
 pub fn render_document(
     doc: &Document,
     camera: &Camera,
@@ -87,18 +88,73 @@ pub fn render_document(
     height_px: u32,
     draw_background: bool,
 ) -> Pixmap {
+    render_layers(
+        doc,
+        camera,
+        width_px,
+        height_px,
+        draw_background,
+        0..doc.shapes.len(),
+    )
+}
+
+/// Como `render_document`, pero solo con las formas de índices `range`.
+pub fn render_layers(
+    doc: &Document,
+    camera: &Camera,
+    width_px: u32,
+    height_px: u32,
+    draw_background: bool,
+    range: std::ops::Range<usize>,
+) -> Pixmap {
     let mut pixmap = new_pixmap(width_px, height_px);
-    let t = camera_transform(camera);
     if draw_background {
+        let t = camera_transform(camera);
         let r = doc.artboard();
         if let Some(bg) = tiny_skia::Rect::from_ltrb(r.min.x, r.min.y, r.max.x, r.max.y) {
             pixmap.fill_rect(bg, &paint(doc.background), t, None);
         }
     }
-    for s in doc.shapes.iter().filter(|s| s.visible) {
-        draw_shape(&mut pixmap, s, t);
-    }
+    draw_layers(&mut pixmap, doc, camera, range);
     pixmap
+}
+
+/// Rect de mundo que cubre un pixmap de `w` x `h` con la cámara dada.
+pub fn visible_world_rect(camera: &Camera, w: u32, h: u32) -> Rect {
+    camera.screen_rect_to_world(&Rect::from_xywh(0.0, 0.0, w as f32, h as f32))
+}
+
+/// ¿Puede la forma pintar algún píxel dentro de `view` (rect de mundo)? Se
+/// amplía el bbox con trazo para cubrir las puntas de inglete (límite 4) y un
+/// píxel de antialiasing.
+pub fn shape_may_be_visible(shape: &Shape, view: &Rect, zoom: f32) -> bool {
+    let miter = match shape.style.stroke {
+        Some(_) => shape.style.stroke_width.max(0.0) * 1.5,
+        None => 0.0,
+    };
+    shape
+        .bounds_with_stroke()
+        .expand(miter + 1.0 / zoom.max(1e-6))
+        .intersects(view)
+}
+
+/// Dibuja sobre `pixmap` las formas visibles de índices `range`, descartando las
+/// que caen fuera.
+pub fn draw_layers(
+    pixmap: &mut Pixmap,
+    doc: &Document,
+    camera: &Camera,
+    range: std::ops::Range<usize>,
+) {
+    let t = camera_transform(camera);
+    let view = visible_world_rect(camera, pixmap.width(), pixmap.height());
+    let end = range.end.min(doc.shapes.len());
+    let start = range.start.min(end);
+    for s in doc.shapes[start..end].iter().filter(|s| s.visible) {
+        if shape_may_be_visible(s, &view, camera.zoom) {
+            draw_shape(pixmap, s, t);
+        }
+    }
 }
 
 /// Tamaño en píxeles de la mesa de trabajo a la escala dada (redondeo hacia arriba).
@@ -246,6 +302,86 @@ mod tests {
         assert_eq!(pm.pixel(10, 9).unwrap().alpha(), 0);
         assert_eq!(pixel_rgba(&pm, 35, 20), Some(BLUE));
         assert_eq!(pm.pixel(45, 20).unwrap().alpha(), 0, "hueco de la U");
+    }
+
+    #[test]
+    fn culls_offscreen_shapes_without_changing_pixels() {
+        let mut d = Document::new();
+        let inside = d.add(
+            ShapeKind::Rect {
+                rect: Rect::from_xywh(10.0, 10.0, 20.0, 20.0),
+            },
+            solid(RED),
+        );
+        // Fuera de la vista, pero con un trazo grueso que entra en ella: no se descarta.
+        let thick = d.add(
+            ShapeKind::Line {
+                a: Vec2::new(-5.0, 40.0),
+                b: Vec2::new(-5.0, 60.0),
+            },
+            Style {
+                fill: None,
+                stroke: Some(BLUE),
+                stroke_width: 30.0,
+            },
+        );
+        let far = d.add(
+            ShapeKind::Ellipse {
+                rect: Rect::from_xywh(500.0, 500.0, 20.0, 20.0),
+            },
+            solid(BLUE),
+        );
+        let cam = Camera::default();
+        let view = visible_world_rect(&cam, 100, 100);
+        assert_eq!(view, Rect::from_xywh(0.0, 0.0, 100.0, 100.0));
+        assert!(shape_may_be_visible(d.get(inside).unwrap(), &view, 1.0));
+        assert!(shape_may_be_visible(d.get(thick).unwrap(), &view, 1.0));
+        assert!(!shape_may_be_visible(d.get(far).unwrap(), &view, 1.0));
+        // Con la cámara desplazada la forma lejana entra en la vista.
+        let cam2 = Camera::new(Vec2::new(-480.0, -480.0), 1.0);
+        assert!(shape_may_be_visible(
+            d.get(far).unwrap(),
+            &visible_world_rect(&cam2, 100, 100),
+            1.0
+        ));
+        // El resultado es idéntico al de dibujar todo sin descarte.
+        let culled = render_document(&d, &cam, 100, 100, true);
+        let mut full = new_pixmap(100, 100);
+        let t = camera_transform(&cam);
+        full.fill_rect(
+            tiny_skia::Rect::from_ltrb(0.0, 0.0, 800.0, 600.0).unwrap(),
+            &paint(d.background),
+            t,
+            None,
+        );
+        for s in &d.shapes {
+            draw_shape(&mut full, s, t);
+        }
+        assert_eq!(culled.data(), full.data());
+        assert_eq!(
+            pixel_rgba(&culled, 2, 50),
+            Some(BLUE),
+            "el trazo grueso que entra se dibuja"
+        );
+    }
+
+    #[test]
+    fn layers_compose_like_full_render() {
+        let mut d = Document::new();
+        for i in 0..6 {
+            let c = if i % 2 == 0 { RED } else { BLUE };
+            d.add(
+                ShapeKind::Rect {
+                    rect: Rect::from_xywh(i as f32 * 5.0, 0.0, 20.0, 20.0),
+                },
+                solid(c),
+            );
+        }
+        let cam = Camera::default();
+        let full = render_document(&d, &cam, 60, 30, true);
+        let mut base = render_layers(&d, &cam, 60, 30, true, 0..3);
+        draw_layers(&mut base, &d, &cam, 3..6);
+        assert_eq!(base.data(), full.data());
     }
 
     #[test]
