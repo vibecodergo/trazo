@@ -98,12 +98,41 @@ pub enum Action {
     Flip(ops::Axis),
     /// Girar 90°: `true` a la derecha (sentido horario), `false` a la izquierda.
     Rotate90(bool),
+    /// Mostrar u ocultar la rejilla.
+    ToggleGrid,
+    /// Activar o desactivar el ajuste a la rejilla.
+    ToggleSnapGrid,
     SelectAll,
     Escape,
     Enter,
     FitView,
     SetTool(Tool),
     Nudge(f32, f32),
+}
+
+/// Preferencias de rejilla y ajuste. Son de la aplicación, no del documento: no se
+/// guardan en el archivo ni entran en el historial.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GridSettings {
+    /// Dibujar la rejilla sobre la mesa (solo en pantalla; nunca en PNG ni SVG).
+    pub visible: bool,
+    /// Separación de las líneas, en unidades de mundo.
+    pub size: f32,
+    /// Ajustar al crear, mover y escalar.
+    pub snap_grid: bool,
+    /// Reservado para las guías (punto 6); aún sin control en la interfaz.
+    pub snap_guides: bool,
+}
+
+impl Default for GridSettings {
+    fn default() -> Self {
+        GridSettings {
+            visible: false,
+            size: 10.0,
+            snap_grid: false,
+            snap_guides: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -123,6 +152,8 @@ pub struct TrazoApp {
     pub file_path: Option<PathBuf>,
     /// Estilo con el que se crean las formas nuevas.
     pub new_style: Style,
+    /// Rejilla y ajuste (preferencias de la aplicación).
+    pub grid: GridSettings,
     /// Contador que cambia con cada modificación del documento (caché de render).
     pub doc_gen: u64,
     pub status: Status,
@@ -167,6 +198,7 @@ impl TrazoApp {
             camera_ready: false,
             file_path,
             new_style: Style::default(),
+            grid: GridSettings::default(),
             doc_gen: 1,
             status: Status::default(),
             cursor_world: None,
@@ -634,6 +666,22 @@ impl TrazoApp {
                     });
                 }
             }
+            Action::ToggleGrid => {
+                self.grid.visible = !self.grid.visible;
+                self.set_status(if self.grid.visible {
+                    "Rejilla visible"
+                } else {
+                    "Rejilla oculta"
+                });
+            }
+            Action::ToggleSnapGrid => {
+                self.grid.snap_grid = !self.grid.snap_grid;
+                self.set_status(if self.grid.snap_grid {
+                    "Ajuste a la rejilla activado"
+                } else {
+                    "Ajuste a la rejilla desactivado"
+                });
+            }
             Action::SelectAll => {
                 self.selection = self
                     .doc
@@ -702,6 +750,10 @@ impl TrazoApp {
             if i.consume_key(cs, Key::V) {
                 out.push(Action::PasteInPlace);
             }
+            // Ctrl+J / Ctrl+Mayús+J: mostrar rejilla / ajustar a la rejilla.
+            if i.consume_key(cs, Key::J) {
+                out.push(Action::ToggleSnapGrid);
+            }
             // Ctrl+R / Ctrl+Mayús+R: girar 90° a la derecha / a la izquierda.
             if i.consume_key(cs, Key::R) {
                 out.push(Action::Rotate90(false));
@@ -729,6 +781,7 @@ impl TrazoApp {
                 (Key::G, Action::Group),
                 (Key::A, Action::SelectAll),
                 (Key::R, Action::Rotate90(true)),
+                (Key::J, Action::ToggleGrid),
                 (Key::Num0, Action::FitView),
             ];
             for (k, a) in pairs {
@@ -960,6 +1013,30 @@ impl TrazoApp {
                         .clicked()
                     {
                         actions.push(Action::Rotate90(right));
+                        ui.close();
+                    }
+                }
+            });
+            ui.menu_button("Ver", |ui| {
+                for (label, sc, on, a) in [
+                    (
+                        "Mostrar rejilla",
+                        "Ctrl+J",
+                        self.grid.visible,
+                        Action::ToggleGrid,
+                    ),
+                    (
+                        "Ajustar a la rejilla",
+                        "Ctrl+Mayús+J",
+                        self.grid.snap_grid,
+                        Action::ToggleSnapGrid,
+                    ),
+                ] {
+                    if ui
+                        .add(egui::Button::new(label).shortcut_text(sc).selected(on))
+                        .clicked()
+                    {
+                        actions.push(a);
                         ui.close();
                     }
                 }

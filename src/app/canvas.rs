@@ -18,6 +18,10 @@ const HIT_TOL_PX: f32 = 4.0;
 const HANDLE_PX: f32 = 7.0;
 const MIN_DRAG_PX: f32 = 2.0;
 const CLOSE_PATH_PX: f32 = 7.0;
+/// Tolerancia del ajuste a la rejilla en píxeles de pantalla.
+const SNAP_TOL_PX: f32 = 6.0;
+/// Por debajo de esta separación en pantalla la rejilla no se dibuja.
+const GRID_MIN_PX: f32 = 6.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct RenderKey {
@@ -36,8 +40,13 @@ enum Gesture {
         start: Vec2,
         current: Vec2,
     },
+    /// Mover: siempre desde la copia inicial (así el ajuste a la rejilla no acumula
+    /// error). `applied` es el desplazamiento total ya aplicado.
     Move {
-        last: Vec2,
+        start: Vec2,
+        orig: Vec<(u64, ShapeKind)>,
+        orig_bounds: Option<Rect>,
+        applied: Vec2,
     },
     Resize {
         handle: Handle,
@@ -246,10 +255,11 @@ pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
 
     let ctx = ui.ctx().clone();
     let typing = ctx.egui_wants_keyboard_input();
-    let (space, shift, hover, scroll, zoom_delta) = ui.input(|i| {
+    let (space, shift, alt, hover, scroll, zoom_delta) = ui.input(|i| {
         (
             !typing && i.key_down(egui::Key::Space),
             i.modifiers.shift,
+            i.modifiers.alt,
             i.pointer.hover_pos(),
             i.smooth_scroll_delta().y,
             i.zoom_delta(),
@@ -281,6 +291,9 @@ pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
         .filter(|h| rect.contains(*h))
         .map(|h| view.to_world(h));
 
+    // Ajuste a la rejilla: (paso, tolerancia en mundo); Alt lo suspende durante el gesto.
+    let snap = (app.grid.snap_grid && !alt).then(|| (app.grid.size, SNAP_TOL_PX / view.cam.zoom));
+
     // --- Herramientas.
     if resp.drag_started_by(PointerButton::Primary) && space {
         app.canvas.gesture = Gesture::Pan;
@@ -292,9 +305,9 @@ pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
         }
     } else if !space {
         match app.tool {
-            Tool::Select => select_tool(app, &resp, &view, shift),
-            Tool::Rect | Tool::Ellipse | Tool::Line => create_tool(app, &resp, &view, shift),
-            Tool::Pen => pen_tool(app, ui, &resp, &view),
+            Tool::Select => select_tool(app, &resp, &view, shift, snap),
+            Tool::Rect | Tool::Ellipse | Tool::Line => create_tool(app, &resp, &view, shift, snap),
+            Tool::Pen => pen_tool(app, ui, &resp, &view, snap),
         }
     }
     let any_down = ui.input(|i| i.pointer.any_down());
@@ -385,6 +398,9 @@ pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
         egui::FontId::proportional(11.0),
         theme::TEXT_DIM,
     );
+    if app.grid.visible {
+        paint_grid(&painter, &view, &app.doc.artboard(), app.grid.size);
+    }
     paint_overlays(app, &painter, &view, hover);
 
     // --- Cursor.
@@ -510,7 +526,17 @@ fn press_origin(ui_resp: &egui::Response) -> Option<Pos2> {
         .or(ui_resp.interact_pointer_pos())
 }
 
-fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bool) {
+/// Ajuste activo: (paso de rejilla, tolerancia en unidades de mundo).
+type Snap = Option<(f32, f32)>;
+
+fn snap_pt(snap: Snap, p: Vec2) -> Vec2 {
+    match snap {
+        Some((step, tol)) => crate::geom::snap_point(p, step, tol),
+        None => p,
+    }
+}
+
+fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bool, snap: Snap) {
     let tol = HIT_TOL_PX / view.cam.zoom;
     if resp.clicked_by(PointerButton::Primary)
         && let Some(p) = resp.interact_pointer_pos()
@@ -582,7 +608,16 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
                         app.selection = members;
                     }
                 }
-                app.canvas.gesture = Gesture::Move { last: wo };
+                let orig = editable_ids(app)
+                    .into_iter()
+                    .filter_map(|id| app.doc.get(id).map(|s| (id, s.kind.clone())))
+                    .collect();
+                app.canvas.gesture = Gesture::Move {
+                    start: wo,
+                    orig,
+                    orig_bounds: editable_bounds(app),
+                    applied: Vec2::ZERO,
+                };
                 app.canvas.gesture_serial += 1;
             }
             None => {
@@ -608,19 +643,39 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
     let wp = view.to_world(p);
     let gesture = std::mem::take(&mut app.canvas.gesture);
     app.canvas.gesture = match gesture {
-        Gesture::Move { last } => {
-            let d = wp - last;
-            if d != Vec2::ZERO {
-                let ids = editable_ids(app);
-                ops::translate(app.edit(), &ids, d);
+        Gesture::Move {
+            start,
+            orig,
+            orig_bounds,
+            applied,
+        } => {
+            let mut total = wp - start;
+            if let (Some((step, tol)), Some(b)) = (snap, orig_bounds) {
+                total += crate::geom::snap_rect_move(&b.translate(total), step, tol);
             }
-            Gesture::Move { last: wp }
+            if total != applied {
+                let ids: Vec<u64> = orig.iter().map(|(id, _)| *id).collect();
+                let doc = app.edit();
+                for (id, kind) in &orig {
+                    if let Some(s) = doc.get_mut(*id) {
+                        s.kind = kind.clone();
+                    }
+                }
+                ops::translate(doc, &ids, total);
+            }
+            Gesture::Move {
+                start,
+                orig,
+                orig_bounds,
+                applied: total,
+            }
         }
         Gesture::Resize {
             handle,
             orig_bounds,
             orig,
         } => {
+            let wp = snap_pt(snap, wp);
             let new_bounds = ops::resize_with_handle(orig_bounds, handle, wp, shift);
             let ids: Vec<u64> = orig.iter().map(|(id, _)| *id).collect();
             let doc = app.edit();
@@ -678,11 +733,11 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
     };
 }
 
-fn create_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bool) {
+fn create_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bool, snap: Snap) {
     if resp.drag_started_by(PointerButton::Primary)
         && let Some(o) = press_origin(resp)
     {
-        let w = view.to_world(o);
+        let w = snap_pt(snap, view.to_world(o));
         app.canvas.gesture = Gesture::Create {
             start: w,
             current: w,
@@ -692,7 +747,7 @@ fn create_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
         && let Some(p) = resp.interact_pointer_pos()
         && let Gesture::Create { start, .. } = app.canvas.gesture
     {
-        let end = constrain(app.tool, start, view.to_world(p), shift);
+        let end = constrain(app.tool, start, snap_pt(snap, view.to_world(p)), shift);
         app.canvas.gesture = Gesture::Create {
             start,
             current: end,
@@ -731,7 +786,7 @@ fn finish_gesture(app: &mut TrazoApp, view: &View) {
 
 // ------------------------------------------------------------------ Ruta
 
-fn pen_tool(app: &mut TrazoApp, ui: &egui::Ui, resp: &egui::Response, view: &View) {
+fn pen_tool(app: &mut TrazoApp, ui: &egui::Ui, resp: &egui::Response, view: &View, snap: Snap) {
     let (pressed, down, released, pos) = ui.input(|i| {
         (
             i.pointer.primary_pressed(),
@@ -751,7 +806,8 @@ fn pen_tool(app: &mut TrazoApp, ui: &egui::Ui, resp: &egui::Response, view: &Vie
             finish_pen(app, true);
             return;
         }
-        pen.nodes.push(PathNode::corner(view.to_world(p)));
+        pen.nodes
+            .push(PathNode::corner(snap_pt(snap, view.to_world(p))));
         pen.dragging = true;
         pen.press_screen = p;
     }
@@ -814,6 +870,39 @@ pub fn pen_escape(app: &mut TrazoApp) {
 }
 
 // --------------------------------------------------------------- overlays
+
+/// Rejilla sobre la mesa de trabajo, dibujada con el `Painter` (nunca en el
+/// rasterizador: ni el PNG ni el SVG la llevan). No se dibuja si las líneas quedarían
+/// a menos de `GRID_MIN_PX` en pantalla.
+fn paint_grid(painter: &egui::Painter, view: &View, board: &Rect, step: f32) {
+    if !(step > 0.0 && step.is_finite()) || step * view.cam.zoom < GRID_MIN_PX {
+        return;
+    }
+    let area = view.rect_to_screen(board).intersect(painter.clip_rect());
+    if area.width() <= 0.0 || area.height() <= 0.0 {
+        return;
+    }
+    let stroke = Stroke::new(1.0, Color32::from_white_alpha(30));
+    let (w_min, w_max) = (view.to_world(area.min), view.to_world(area.max));
+    let mut shapes = Vec::new();
+    let first = |v: f32| (v / step).ceil() as i64;
+    let last = |v: f32| (v / step).floor() as i64;
+    for i in first(w_min.x)..=last(w_max.x) {
+        let x = view.to_screen(Vec2::new(i as f32 * step, 0.0)).x.round() + 0.5;
+        shapes.push(egui::Shape::line_segment(
+            [Pos2::new(x, area.min.y), Pos2::new(x, area.max.y)],
+            stroke,
+        ));
+    }
+    for j in first(w_min.y)..=last(w_max.y) {
+        let y = view.to_screen(Vec2::new(0.0, j as f32 * step)).y.round() + 0.5;
+        shapes.push(egui::Shape::line_segment(
+            [Pos2::new(area.min.x, y), Pos2::new(area.max.x, y)],
+            stroke,
+        ));
+    }
+    painter.extend(shapes);
+}
 
 fn handle_square(painter: &egui::Painter, c: Pos2, fill: Color32) {
     let r = egui::Rect::from_center_size(c, egui::vec2(HANDLE_PX, HANDLE_PX));

@@ -400,3 +400,42 @@ rectángulo girado ya no se edita como rectángulo y, con giros **posteriores** 
 gesto, aunque devuelvan el ángulo a 0°), sigue siendo ruta (solo Deshacer lo recupera);
 dentro del mismo gesto, volver a 0° restaura el `Rect` desde la copia inicial. Sin campo numérico de ángulo en Propiedades. Con la selección en
 el borde superior de la mesa el tirador puede quedar fuera de la vista.
+
+## D21. Rejilla y ajuste (tanda 3, punto 5)
+
+**Verificado en el código de Trazo** (pruebas)
+1. `GridSettings { visible, size (10), snap_grid, snap_guides }` en `TrazoApp.grid`:
+   preferencia de la aplicación, no del documento (ni archivo, ni historial, ni
+   «modificado»). No se persiste entre sesiones (no hay sistema de preferencias).
+   `snap_guides` queda reservado para el punto 6 y **no** tiene entrada de menú hasta que
+   existan guías. El tamaño no tiene control (por ahora es siempre 10).
+2. `geom`: `snap_value` (múltiplo más cercano), `snap_axis` (menor corrección de varios
+   candidatos dentro de la tolerancia), `snap_rect_move` (borde menor, centro y borde
+   mayor por eje) y `snap_point`. Paso no positivo o no finito = sin ajuste.
+3. Tolerancia: 6 px de pantalla (`SNAP_TOL_PX`) convertidos a mundo con el zoom. Con paso
+   10 y zoom ≥ 1,2 no siempre cae una línea dentro de la tolerancia; es lo esperado.
+4. Aplicación en `canvas.rs`: crear (inicio y final del arrastre, y nodos de la
+   herramienta Ruta), mover (bbox editable de la selección) y escalar (punto del tirador
+   antes de `resize_with_handle`). Alt mantenido suspende el ajuste durante el gesto;
+   ningún otro código usaba Alt en el lienzo y los atajos ya se ignoraban con Alt.
+5. **Mover ahora parte de la copia inicial** (como Escalar y Girar): `Gesture::Move`
+   guarda `start`, `orig`, `orig_bounds` y `applied`; cada frame restaura las formas y
+   aplica el desplazamiento total, sin acumular error de deltas; solo se llama a
+   `edit()` si el desplazamiento cambia.
+6. La rejilla se dibuja con el `Painter` encima de la textura (`paint_grid`), solo sobre
+   la mesa y la parte visible, y se omite si `size × zoom < 6` px. No pasa por tiny-skia:
+   PNG y SVG son idénticos con y sin rejilla (prueba) y alternarla o mover el ratón no
+   cambia `render_count`.
+7. Atajos: Ctrl+J (mostrar rejilla) y Ctrl+Mayús+J (ajustar). J no se usaba. Se ignoran con
+   un campo de texto enfocado o un diálogo. Se descartó Ctrl+' por depender de la
+   distribución del teclado (hipótesis, no comprobada).
+8. **Medición** (release, 1000 formas, harness sin ventana con teselado): 0,146 ms por
+   frame sin rejilla y 0,155 ms con ella. No incluye el rasterizado en GPU/llvmpipe de
+   egui; en pantalla real no se ha medido.
+9. Captura `19-menu-ver-rejilla.png`; todas las demás se regeneran porque la barra de
+   menús tiene la entrada «Ver».
+
+**Limitaciones**: sin tamaño de rejilla editable, sin persistencia; el ajuste de mover
+solo considera líneas de la rejilla (no bordes de otras formas); al crear con Mayús
+(cuadrado/círculo) el punto final se ajusta antes de forzar la proporción y puede
+quedar fuera de la rejilla.

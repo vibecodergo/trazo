@@ -638,6 +638,22 @@ fn script() -> VecDeque<Step> {
         v.extend(release(to));
         v
     }));
+
+    // 19 Menú Ver con la rejilla visible y el ajuste activado.
+    q.push(act(|app| {
+        load(app, document(), true);
+        app.layers.filter.clear();
+        app.grid.visible = true;
+        app.grid.snap_grid = true;
+        vec![Step::Wait(0.4)]
+    }));
+    q.push(act(|_| {
+        // Cierra posibles menús abiertos con un clic en la barra de estado.
+        let mut v = click(Pos2::new(600.0, 786.0));
+        v.extend(click(Pos2::new(168.0, 14.0)));
+        v.extend(shot("19-menu-ver-rejilla.png"));
+        v
+    }));
     q.into()
 }
 

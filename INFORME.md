@@ -133,6 +133,13 @@ Comandos ejecutados tras cada punto (Linux, Xvfb); el detalle de cada decisión 
   interfaz); `cargo clippy --all-targets` → 0 avisos; `--capturas` → `CAPTURAS OK ...
   18-giro-con-tirador.png` (en a59ea03 solo cambiaron `14-menu-objeto.png`, regenerada, y la
   nueva `18-giro-con-tirador.png`).
+- **Punto 5, rejilla y ajuste (D21)**: `cargo test` → 235 pasadas, 0 fallidas;
+  `cargo clippy --all-targets` → 0 avisos; `--capturas` → `CAPTURAS OK ...
+  19-menu-ver-rejilla.png` (todas las capturas se regeneraron porque la barra de menús
+  tiene «Ver»). Medición (`cargo test --release -- --ignored --nocapture
+  grid_frame_time`, 1000 formas, frame con teselado, sin GPU): 0,146 ms sin rejilla y
+  0,155 ms con ella; es decir, ~0,01 ms más, del orden de los 0,2 ms de zoom/paneo de la
+  tabla de rendimiento. No incluye el rasterizado de egui en pantalla.
 
 ## Qué no está implementado
 

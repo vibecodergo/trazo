@@ -169,6 +169,7 @@ seleccionada.
 | Ctrl+D | Duplicar (desplazado 10, 10) |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copiar / Cortar / Pegar formas (ver «Portapapeles») |
 | Ctrl+Mayús+V | Pegar en el mismo sitio |
+| Ctrl+J / Ctrl+Mayús+J | Mostrar rejilla / Ajustar a la rejilla (menú Ver) |
 | Ctrl+R / Ctrl+Mayús+R | Girar 90° a la derecha / a la izquierda |
 | Mayús+H / Mayús+V | Voltear en horizontal / en vertical (la V sin Mayús sigue siendo Seleccionar) |
 | Ctrl+G / Ctrl+Mayús+G | Agrupar / Desagrupar las formas seleccionadas |
@@ -231,6 +232,23 @@ muy grandes) y cada volteo es una entrada del historial; si no cambia nada (por
 ejemplo, una sola forma simétrica en ese eje) no se crea entrada.
 
 ![Voltear en horizontal](docs/capturas/16-voltear-horizontal.png)
+
+### Rejilla y ajuste
+
+El menú **Ver** tiene «Mostrar rejilla» (Ctrl+J) y «Ajustar a la rejilla» (Ctrl+Mayús+J);
+la entrada activa aparece resaltada. La rejilla (líneas cada 10 unidades) se dibuja
+solo en pantalla, sobre la mesa de trabajo: no aparece en el PNG ni en el SVG, no
+cambia el documento y se omite cuando las líneas quedarían a menos de 6 píxeles (zoom
+muy alejado). Con el ajuste activado, al **crear** una forma (o un nodo de ruta) el
+punto salta a la línea más cercana, al **mover** se ajusta el borde izquierdo, el
+derecho o el centro (y lo mismo en vertical) del rectángulo de la selección, el que
+menos tenga que corregirse, y al **escalar** se ajusta el punto del tirador. Solo
+actúa a 6 píxeles de pantalla o menos de una línea. Mantener **Alt** durante el gesto
+lo suspende. Son preferencias de la aplicación: no se guardan en el archivo ni cuentan
+como cambios, y empiezan desactivadas en cada sesión. No hay (todavía) campo para
+cambiar el tamaño de la rejilla ni guías.
+
+![Menú Ver con rejilla y ajuste](docs/capturas/19-menu-ver-rejilla.png)
 
 ### Girar
 

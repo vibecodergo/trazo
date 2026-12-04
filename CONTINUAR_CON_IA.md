@@ -282,9 +282,12 @@ cambio de modelo o esquema, y pruebas.
    `portapapeles-sistema` (`eframe/clipboard`).
 5. **Alinear y distribuir** (hecho, D16): `ops::{align, distribute}` con unidades (grupo =
    una unidad), `Action::Align(ops::Align)`/`Action::Distribute(ops::Axis)` y menú
-   «Objeto». Siguientes en la hoja de ruta: guías y ajuste (snap).
-6. **Rejilla y ajuste (snap).** Rejilla visible opcional y ajuste al mover, escalar y
-   dibujar.
+   «Objeto». Siguientes en la hoja de ruta: guías (la rejilla y el ajuste a la rejilla
+   están hechos, D21).
+6. **Rejilla y ajuste (snap)** (hecho, D21; falta el ajuste a guías, el tamaño editable y
+   persistir las preferencias). `GridSettings` en `app/mod.rs` (`TrazoApp.grid`),
+   `geom::{snap_value, snap_axis, snap_rect_move, snap_point}`, `paint_grid` y el tipo
+   `Snap` en `canvas.rs`, menú Ver. Plan original:
    - Archivos: `src/app/mod.rs` (estado `grid_size`, `snap`), `src/app/canvas.rs`
      (ajustar el punto de mundo antes de crear, mover o escalar; la rejilla se dibuja
      con el `Painter` encima de la textura, no en tiny-skia, para que no se exporte),

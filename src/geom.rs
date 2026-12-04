@@ -374,6 +374,48 @@ pub fn point_in_polygon_nonzero(p: Vec2, poly: &[Vec2]) -> bool {
     winding != 0
 }
 
+/// Múltiplo de `step` más cercano a `v` (sin cambios si `step` no es positivo y
+/// finito).
+pub fn snap_value(v: f32, step: f32) -> f32 {
+    if step > 0.0 && step.is_finite() {
+        (v / step).round() * step
+    } else {
+        v
+    }
+}
+
+/// Corrección (a sumar) que lleva el candidato más cercano a una línea de rejilla
+/// de paso `step` hasta ella, si está a `tol` o menos; 0 si ninguno llega. Con
+/// varios candidatos gana el de menor corrección (el primero en empates).
+pub fn snap_axis(candidates: &[f32], step: f32, tol: f32) -> f32 {
+    let mut best: Option<f32> = None;
+    for &c in candidates {
+        let d = snap_value(c, step) - c;
+        if d.abs() <= tol && best.is_none_or(|b| d.abs() < b.abs()) {
+            best = Some(d);
+        }
+    }
+    best.unwrap_or(0.0)
+}
+
+/// Corrección de un rectángulo desplazado: en cada eje la menor que lleva su borde
+/// menor, su centro o su borde mayor a una línea de la rejilla, dentro de `tol`.
+pub fn snap_rect_move(r: &Rect, step: f32, tol: f32) -> Vec2 {
+    let c = r.center();
+    Vec2::new(
+        snap_axis(&[r.min.x, c.x, r.max.x], step, tol),
+        snap_axis(&[r.min.y, c.y, r.max.y], step, tol),
+    )
+}
+
+/// Punto ajustado a la rejilla, eje por eje, solo si queda a `tol` o menos.
+pub fn snap_point(p: Vec2, step: f32, tol: f32) -> Vec2 {
+    Vec2::new(
+        p.x + snap_axis(&[p.x], step, tol),
+        p.y + snap_axis(&[p.y], step, tol),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,5 +561,44 @@ mod tests {
             })
             .collect();
         assert!(point_in_polygon_nonzero(Vec2::ZERO, &star));
+    }
+
+    #[test]
+    fn snap_value_rounds_to_nearest_multiple() {
+        assert_eq!(snap_value(14.9, 10.0), 10.0);
+        assert_eq!(snap_value(15.1, 10.0), 20.0);
+        assert_eq!(snap_value(-6.0, 10.0), -10.0);
+        assert_eq!(snap_value(7.3, 0.0), 7.3);
+        assert_eq!(snap_value(7.3, f32::NAN), 7.3);
+    }
+
+    #[test]
+    fn snap_point_respects_tolerance() {
+        let p = snap_point(Vec2::new(103.0, 115.0), 10.0, 4.0);
+        assert_eq!(p, Vec2::new(100.0, 115.0), "solo el eje que llega");
+        let p = snap_point(Vec2::new(103.0, 115.0), 10.0, 5.0);
+        assert_eq!(p, Vec2::new(100.0, 120.0));
+        assert_eq!(
+            snap_point(Vec2::new(5.1, 5.1), 10.0, 0.0),
+            Vec2::new(5.1, 5.1)
+        );
+    }
+
+    #[test]
+    fn snap_rect_move_picks_smallest_correction_among_edges_and_center() {
+        // Borde izquierdo a 3 de una línea, derecho a 1 de otra: gana el derecho.
+        let r = Rect::from_xywh(7.0, 0.0, 34.0, 20.0); // x: 7, 24, 41
+        let c = snap_rect_move(&r, 10.0, 4.0);
+        assert_eq!(c.x, -1.0);
+        assert_eq!(c.y, 0.0);
+        // El centro también cuenta: x 7..37, centro 22 → -2 contra +3 del izquierdo.
+        let r = Rect::from_xywh(7.0, 3.0, 30.0, 4.0);
+        let c = snap_rect_move(&r, 10.0, 4.0);
+        assert_eq!(c.x, -2.0);
+        // Fuera de tolerancia no corrige.
+        let r = Rect::from_xywh(5.0, 5.0, 10.0, 10.0);
+        assert_eq!(snap_rect_move(&r, 10.0, 2.0), Vec2::ZERO);
+        // Desactivado con paso no válido.
+        assert_eq!(snap_rect_move(&r, 0.0, 100.0), Vec2::ZERO);
     }
 }

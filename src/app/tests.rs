@@ -18,6 +18,10 @@ struct Harness {
     canvas_image: Option<std::sync::Arc<egui::ColorImage>>,
     /// Textos enviados con `copy_text` (portapapeles del sistema) en todos los frames.
     copied: Vec<String>,
+    /// Número de formas de egui pintadas en el último frame.
+    shape_count: usize,
+    /// Teselar cada frame (solo para mediciones de rendimiento).
+    tessellate: bool,
 }
 
 impl Harness {
@@ -34,6 +38,8 @@ impl Harness {
             commands: Vec::new(),
             canvas_image: None,
             copied: Vec::new(),
+            shape_count: 0,
+            tessellate: false,
         };
         h.frames(2);
         h
@@ -70,6 +76,11 @@ impl Harness {
             if let egui::OutputCommand::CopyText(t) = c {
                 self.copied.push(t.clone());
             }
+        }
+        self.shape_count = out.shapes.len();
+        if self.tessellate {
+            let ppp = out.pixels_per_point;
+            std::hint::black_box(self.ctx.tessellate(out.shapes.clone(), ppp));
         }
         out.textures_delta.clear();
         self.commands = out
@@ -1701,6 +1712,10 @@ fn rotate_handle_does_not_rerasterize_with_1000_shapes() {
 fn flip_ignores_hidden_shapes_and_needs_a_visible_one() {
     let (d, [a, b, c]) = three_shapes();
     let mut h = Harness::new(d);
+    // La oculta sobresale por la izquierda del bbox de las visibles (0..150).
+    h.app.doc.get_mut(a).unwrap().kind = ShapeKind::Rect {
+        rect: Rect::from_xywh(-200.0, 10.0, 50.0, 50.0),
+    };
     h.app.doc.get_mut(a).unwrap().visible = false;
     h.app.selection = vec![a];
     assert!(!h.app.can_flip());
@@ -1714,6 +1729,212 @@ fn flip_ignores_hidden_shapes_and_needs_a_visible_one() {
     h.app.run_action(Action::Flip(ops::Axis::Horizontal));
     assert_eq!(h.app.history.undo.len(), 1);
     assert_eq!(*h.app.doc.get(a).unwrap(), hidden_before);
-    // Centro de 0..150: la elipse pasa a 0..50 (con la oculta, 10..60, sería 10..60).
+    // Centro de 0..150 (sin contar la oculta): la elipse pasa a 0..50; si la oculta
+    // contara (bbox -200..150) pasaría a -200..-150.
     assert_eq!(h.app.doc.get(b).unwrap().bounds().min.x, 0.0);
+}
+
+// ----------------------------------------------------------- rejilla y ajuste
+
+fn snapped(v: f32) -> bool {
+    (v - (v / 10.0).round() * 10.0).abs() < 0.05
+}
+
+#[test]
+fn grid_defaults_and_toggle_actions_and_shortcuts() {
+    let (d, _) = one_rect();
+    let mut h = Harness::new(d);
+    assert_eq!(
+        h.app.grid,
+        GridSettings {
+            visible: false,
+            size: 10.0,
+            snap_grid: false,
+            snap_guides: false
+        }
+    );
+    h.key(egui::Key::J, Modifiers::COMMAND);
+    assert!(h.app.grid.visible && !h.app.grid.snap_grid);
+    assert_eq!(h.app.status.text, "Rejilla visible");
+    h.key(egui::Key::J, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert!(h.app.grid.snap_grid);
+    assert_eq!(h.app.status.text, "Ajuste a la rejilla activado");
+    h.app.run_action(Action::ToggleGrid);
+    h.app.run_action(Action::ToggleSnapGrid);
+    assert!(!h.app.grid.visible && !h.app.grid.snap_grid);
+    // Preferencias: ni historial ni documento modificado.
+    assert!(h.app.history.undo.is_empty());
+    assert!(!h.app.is_modified());
+}
+
+#[test]
+fn grid_shortcuts_ignored_with_text_field_focus() {
+    let (d, id) = one_rect();
+    let mut h = Harness::new(d);
+    h.app.layers.renaming = Some((id, "x".to_string()));
+    h.app.layers.focus_pending = true;
+    h.frames(4);
+    h.key(egui::Key::J, Modifiers::COMMAND);
+    h.key(egui::Key::J, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert!(!h.app.grid.visible && !h.app.grid.snap_grid);
+}
+
+#[test]
+fn grid_toggle_and_hover_do_not_rerasterize_and_exports_ignore_it() {
+    let (d, _) = one_rect();
+    let mut h = Harness::new(d);
+    h.frames(2);
+    let n = h.app.canvas.render_count;
+    let svg0 = crate::export_svg::to_svg(&h.app.doc);
+    let png0 = crate::export_png::png_bytes(&h.app.doc, 1.0).unwrap();
+    let shapes0 = h.shape_count;
+    h.app.run_action(Action::ToggleGrid);
+    h.frames(2);
+    assert!(
+        h.shape_count > shapes0 + 20,
+        "la rejilla se pinta con el Painter"
+    );
+    h.move_to(Pos2::new(500.0, 300.0));
+    h.move_to(Pos2::new(520.0, 320.0));
+    h.app.run_action(Action::ToggleSnapGrid);
+    h.frames(2);
+    assert_eq!(h.app.canvas.render_count, n, "sin re-rasterizar");
+    assert_eq!(crate::export_svg::to_svg(&h.app.doc), svg0);
+    assert_eq!(crate::export_png::png_bytes(&h.app.doc, 1.0).unwrap(), png0);
+    h.app.run_action(Action::ToggleGrid);
+    h.frames(2);
+    assert_eq!(h.shape_count, shapes0);
+}
+
+#[test]
+fn grid_hidden_when_lines_would_be_closer_than_6_px() {
+    let (d, _) = one_rect();
+    let mut h = Harness::new(d);
+    h.app.run_action(Action::ToggleGrid);
+    h.frames(2);
+    let with_grid = h.shape_count;
+    h.app.camera.zoom = 0.3; // 10 unidades = 3 px
+    h.frames(2);
+    assert!(
+        h.shape_count + 20 < with_grid,
+        "{} {}",
+        h.shape_count,
+        with_grid
+    );
+}
+
+#[test]
+fn create_with_snap_lands_on_grid_multiples_and_alt_disables_it() {
+    let mut h = Harness::new(Document::new());
+    h.app.grid.snap_grid = true;
+    h.app.set_tool(Tool::Rect);
+    h.drag_world(Vec2::new(102.0, 98.0), Vec2::new(297.0, 203.0));
+    let b = h.app.doc.shapes[0].bounds();
+    assert!(
+        snapped(b.min.x) && snapped(b.min.y) && snapped(b.max.x) && snapped(b.max.y),
+        "{b:?}"
+    );
+    assert_eq!(h.app.history.undo.len(), 1);
+    // Con Alt no se ajusta.
+    h.app.set_tool(Tool::Rect);
+    h.mods = Modifiers::ALT;
+    h.drag_world(Vec2::new(302.0, 98.0), Vec2::new(397.0, 203.0));
+    h.mods = Modifiers::NONE;
+    let b = h.app.doc.shapes[1].bounds();
+    assert!(!snapped(b.min.x) && !snapped(b.max.x), "{b:?}");
+}
+
+#[test]
+fn move_with_snap_lands_on_grid_one_entry_and_alt_disables_it() {
+    let (d, id) = one_rect(); // x 100..300, y 100..200
+    let mut h = Harness::new(d);
+    h.app.grid.snap_grid = true;
+    h.click_world(Vec2::new(200.0, 150.0));
+    h.drag_world(Vec2::new(200.0, 150.0), Vec2::new(213.0, 157.0));
+    let b = h.app.doc.get(id).unwrap().bounds();
+    assert!(snapped(b.min.x) && snapped(b.min.y), "{b:?}");
+    assert!(close(b.width(), 200.0, 0.01) && close(b.height(), 100.0, 0.01));
+    assert_eq!(h.app.history.undo.len(), 1);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(
+        h.app.doc.get(id).unwrap().bounds().min,
+        Vec2::new(100.0, 100.0)
+    );
+    // Con Alt, el desplazamiento es el del ratón.
+    h.mods = Modifiers::ALT;
+    h.drag_world(Vec2::new(200.0, 150.0), Vec2::new(213.0, 157.0));
+    h.mods = Modifiers::NONE;
+    let b = h.app.doc.get(id).unwrap().bounds();
+    assert!(
+        close(b.min.x, 113.0, 0.5) && close(b.min.y, 107.0, 0.5),
+        "{b:?}"
+    );
+}
+
+#[test]
+fn move_without_snap_is_unchanged_by_the_restore_from_original() {
+    let (d, id) = one_rect();
+    let mut h = Harness::new(d);
+    h.click_world(Vec2::new(200.0, 150.0));
+    h.drag_world(Vec2::new(200.0, 150.0), Vec2::new(213.0, 157.0));
+    let b = h.app.doc.get(id).unwrap().bounds();
+    assert!(
+        close(b.min.x, 113.0, 0.5) && close(b.min.y, 107.0, 0.5),
+        "{b:?}"
+    );
+}
+
+#[test]
+fn resize_with_snap_snaps_the_dragged_edge() {
+    let (d, id) = one_rect(); // x 100..300, y 100..200
+    let mut h = Harness::new(d);
+    h.app.grid.snap_grid = true;
+    h.click_world(Vec2::new(200.0, 150.0));
+    h.drag_world(Vec2::new(300.0, 200.0), Vec2::new(313.0, 207.0));
+    let b = h.app.doc.get(id).unwrap().bounds();
+    assert!(close(b.min.x, 100.0, 0.01) && close(b.min.y, 100.0, 0.01));
+    assert!(snapped(b.max.x) && snapped(b.max.y), "{b:?}");
+    assert!(
+        close(b.max.x, 310.0, 0.05) && close(b.max.y, 210.0, 0.05),
+        "{b:?}"
+    );
+    assert_eq!(h.app.history.undo.len(), 1);
+}
+
+#[test]
+fn snap_off_by_default_keeps_creation_unsnapped() {
+    let mut h = Harness::new(Document::new());
+    h.app.set_tool(Tool::Rect);
+    h.drag_world(Vec2::new(102.0, 98.0), Vec2::new(297.0, 203.0));
+    let b = h.app.doc.shapes[0].bounds();
+    assert!(!snapped(b.min.x) || !snapped(b.max.x), "{b:?}");
+}
+
+#[test]
+#[ignore = "medición: cargo test --release -- --ignored --nocapture grid_frame_time"]
+fn grid_frame_time_with_1000_shapes() {
+    let mut d = Document::new();
+    for i in 0..1000 {
+        d.add(
+            ShapeKind::Rect {
+                rect: Rect::from_xywh((i % 40) as f32 * 18.0, (i / 40) as f32 * 18.0, 14.0, 14.0),
+            },
+            Style::default(),
+        );
+    }
+    let mut h = Harness::new(d);
+    h.tessellate = true;
+    h.frames(3);
+    let measure = |h: &mut Harness| {
+        let t = std::time::Instant::now();
+        for i in 0..200 {
+            h.move_to(Pos2::new(500.0 + (i % 50) as f32, 300.0));
+        }
+        t.elapsed().as_secs_f64() * 1000.0 / 200.0
+    };
+    let sin = measure(&mut h);
+    h.app.grid.visible = true;
+    h.frames(2);
+    let con = measure(&mut h);
+    println!("frame sin rejilla {sin:.3} ms, con rejilla {con:.3} ms");
 }
