@@ -34,11 +34,10 @@ iconos ni textos de otros productos.
 
 ## 4. Rotación
 - Decisión: **la rotación se aplica a los puntos** (no se guarda un ángulo). `Line` y
-  `Path` giran sus puntos y manijas; `Rect` y `Ellipse` se convierten en `Path`
-  equivalente (rect: 4 nodos rectos cerrados; elipse: `geom::ellipse_cubics`) salvo con
-  ángulos múltiplos de 90°... no: para que el resultado sea predecible, solo un giro de
-  180° deja un `Rect`/`Ellipse` como tal; 90°/270° intercambian ancho y alto y también
-  se quedan como `Rect`/`Ellipse`; cualquier otro ángulo convierte a `Path`.
+  `Path` giran sus puntos y manijas. `Rect` y `Ellipse` siguen siéndolo con giros
+  múltiplos de 90° (90°/270° intercambian ancho y alto); con cualquier otro ángulo se
+  convierten en `Path` equivalente (rect: 4 nodos rectos cerrados; elipse:
+  `geom::ellipse_cubics`).
   Ventaja: render, hit-test, SVG y PNG no cambian y siguen coincidiendo; sin cambio de
   esquema. Coste: un rectángulo girado 30° deja de editarse como rectángulo.
 - `ops::rotate(doc, ids, center, radians)`; salta bloqueadas.
