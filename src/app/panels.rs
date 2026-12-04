@@ -14,6 +14,19 @@ pub struct LayersState {
     /// Forma que se está renombrando y texto provisional.
     renaming: Option<(u64, String)>,
     focus_pending: bool,
+    /// Rects de los controles del último frame (para pruebas sin ventana).
+    pub rects: Vec<(String, egui::Rect)>,
+}
+
+impl LayersState {
+    fn mark(&mut self, key: String, rect: egui::Rect) {
+        self.rects.push((key, rect));
+    }
+
+    /// Rect de un control del último frame (p. ej. "row:3", "eye:3", "X").
+    pub fn rect_of(&self, key: &str) -> Option<egui::Rect> {
+        self.rects.iter().find(|(k, _)| k == key).map(|(_, r)| *r)
+    }
 }
 
 fn section_title(ui: &mut egui::Ui, text: &str) {
@@ -26,6 +39,7 @@ fn section_title(ui: &mut egui::Ui, text: &str) {
 }
 
 pub fn side_panel(app: &mut TrazoApp, ui: &mut egui::Ui) {
+    app.layers.rects.clear();
     let total = ui.available_height();
     let layers_h = (total * 0.45).max(140.0);
     ui.allocate_ui(egui::vec2(ui.available_width(), layers_h), |ui| {
@@ -57,16 +71,24 @@ fn layers(app: &mut TrazoApp, ui: &mut egui::Ui) {
             ui.add_enabled_ui(has_sel, |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let ids = app.selection.clone();
-                if icons::icon_button(ui, Icon::ToBack, false, 22.0, "Al fondo").clicked() {
+                let r = icons::icon_button(ui, Icon::ToBack, false, 22.0, "Al fondo");
+                app.layers.mark("btn:back".into(), r.rect);
+                if r.clicked() {
                     ops::send_to_back(app.edit(), &ids);
                 }
-                if icons::icon_button(ui, Icon::Down, false, 22.0, "Bajar").clicked() {
+                let r = icons::icon_button(ui, Icon::Down, false, 22.0, "Bajar");
+                app.layers.mark("btn:down".into(), r.rect);
+                if r.clicked() {
                     ops::send_backward(app.edit(), &ids);
                 }
-                if icons::icon_button(ui, Icon::Up, false, 22.0, "Subir").clicked() {
+                let r = icons::icon_button(ui, Icon::Up, false, 22.0, "Subir");
+                app.layers.mark("btn:up".into(), r.rect);
+                if r.clicked() {
                     ops::bring_forward(app.edit(), &ids);
                 }
-                if icons::icon_button(ui, Icon::ToFront, false, 22.0, "Al frente").clicked() {
+                let r = icons::icon_button(ui, Icon::ToFront, false, 22.0, "Al frente");
+                app.layers.mark("btn:front".into(), r.rect);
+                if r.clicked() {
                     ops::bring_to_front(app.edit(), &ids);
                 }
             });
@@ -111,6 +133,7 @@ fn layer_row(
     let row_h = 24.0;
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, row_h), Sense::click());
+    app.layers.mark(format!("row:{id}"), rect);
     let selected = app.selection.contains(&id);
     let painter = ui.painter();
     if selected {
@@ -137,15 +160,10 @@ fn layer_row(
     );
     child.spacing_mut().item_spacing.x = 4.0;
     let eye = if visible { Icon::Eye } else { Icon::EyeOff };
-    if icons::toggle_icon(
-        &mut child,
-        eye,
-        !visible,
-        18.0,
-        if visible { "Ocultar" } else { "Mostrar" },
-    )
-    .clicked()
-    {
+    let eye_tip = if visible { "Ocultar" } else { "Mostrar" };
+    let eye_resp = icons::toggle_icon(&mut child, eye, !visible, 18.0, eye_tip);
+    app.layers.mark(format!("eye:{id}"), eye_resp.rect);
+    if eye_resp.clicked() {
         ops::set_visible(app.edit(), id, !visible);
         if visible {
             app.selection.retain(|s| *s != id);
@@ -157,7 +175,9 @@ fn layer_row(
         Icon::LockOpen
     };
     let lock_tip = if locked { "Desbloquear" } else { "Bloquear" };
-    if icons::toggle_icon(&mut child, lock, !locked, 18.0, lock_tip).clicked() {
+    let lock_resp = icons::toggle_icon(&mut child, lock, !locked, 18.0, lock_tip);
+    app.layers.mark(format!("lock:{id}"), lock_resp.rect);
+    if lock_resp.clicked() {
         ops::set_locked(app.edit(), id, !locked);
     }
     child.add_space(2.0);
@@ -238,7 +258,7 @@ fn drag(
     value: &mut f32,
     speed: f64,
     range: std::ops::RangeInclusive<f32>,
-) -> bool {
+) -> egui::Response {
     ui.label(RichText::new(label).color(theme::TEXT_DIM));
     ui.add(
         egui::DragValue::new(value)
@@ -246,7 +266,6 @@ fn drag(
             .range(range)
             .max_decimals(2),
     )
-    .changed()
 }
 
 fn properties(app: &mut TrazoApp, ui: &mut egui::Ui) {
@@ -298,6 +317,15 @@ fn properties(app: &mut TrazoApp, ui: &mut egui::Ui) {
         );
     }
     ui.add_space(8.0);
+    if sel.len() > 1 {
+        ui.label(
+            RichText::new(
+                "Relleno y trazo muestran la primera forma; los cambios se aplican a todas.",
+            )
+            .color(theme::TEXT_DIM)
+            .size(11.5),
+        );
+    }
     style_fields(app, ui, &sel);
 }
 
@@ -305,12 +333,15 @@ fn geometry_fields(app: &mut TrazoApp, ui: &mut egui::Ui, ids: &[u64], b: Rect) 
     let (mut x, mut y, mut w, mut h) = (b.min.x, b.min.y, b.width(), b.height());
     let big = -1.0e6..=1.0e6;
     let mut changed = (false, false);
+    let mut marks = Vec::new();
     egui::Grid::new("geom_grid")
         .num_columns(4)
         .spacing([6.0, 4.0])
         .show(ui, |ui| {
-            changed.0 |= drag(ui, "X", &mut x, 1.0, big.clone());
-            changed.0 |= drag(ui, "Y", &mut y, 1.0, big.clone());
+            let rx = drag(ui, "X", &mut x, 1.0, big.clone());
+            let ry = drag(ui, "Y", &mut y, 1.0, big.clone());
+            changed.0 |= rx.changed() || ry.changed();
+            marks.push(("X".to_string(), rx.rect));
             ui.end_row();
             let can_w = b.width() > 1e-6;
             let can_h = b.height() > 1e-6;
@@ -336,6 +367,9 @@ fn geometry_fields(app: &mut TrazoApp, ui: &mut egui::Ui, ids: &[u64], b: Rect) 
                 .changed();
             ui.end_row();
         });
+    for (k, r) in marks {
+        app.layers.mark(k, r);
+    }
     if changed.0 {
         if ids.len() == 1 {
             ops::set_position(app.edit(), ids[0], x, y);
@@ -444,8 +478,8 @@ fn document_props(app: &mut TrazoApp, ui: &mut egui::Ui) {
         .num_columns(4)
         .spacing([6.0, 4.0])
         .show(ui, |ui| {
-            changed |= drag(ui, "An", &mut w, 1.0, 1.0..=10000.0);
-            changed |= drag(ui, "Al", &mut h, 1.0, 1.0..=10000.0);
+            changed |= drag(ui, "An", &mut w, 1.0, 1.0..=10000.0).changed();
+            changed |= drag(ui, "Al", &mut h, 1.0, 1.0..=10000.0).changed();
             ui.end_row();
         });
     if changed {

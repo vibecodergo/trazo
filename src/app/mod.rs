@@ -123,6 +123,9 @@ pub struct TrazoApp {
     pending: Option<Document>,
     modified_cache: (u64, bool),
     window_title: String,
+    /// Si un campo de texto tenía el foco al final del frame anterior: las teclas
+    /// que lo cierran (Esc, Enter) no deben disparar atajos globales.
+    text_focus_last_frame: bool,
 }
 
 impl TrazoApp {
@@ -147,6 +150,7 @@ impl TrazoApp {
             pending: None,
             modified_cache: (0, false),
             window_title: String::new(),
+            text_focus_last_frame: false,
         }
     }
 
@@ -444,7 +448,7 @@ impl TrazoApp {
     /// Atajos de teclado (solo si no hay un diálogo abierto ni un campo de texto
     /// con foco).
     fn collect_shortcuts(&self, ctx: &egui::Context) -> Vec<Action> {
-        if self.dialog.is_some() || ctx.egui_wants_keyboard_input() {
+        if self.dialog.is_some() || self.text_focus_last_frame || ctx.egui_wants_keyboard_input() {
             return Vec::new();
         }
         let cs = Modifiers::COMMAND | Modifiers::SHIFT;
@@ -712,6 +716,7 @@ impl TrazoApp {
         self.show_dialog(&ctx);
         self.maybe_commit(&ctx);
         self.update_title(&ctx);
+        self.text_focus_last_frame = ctx.egui_wants_keyboard_input();
 
         if let Some(mut s) = self.smoke.take() {
             s.step(self, &ctx);

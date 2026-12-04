@@ -472,3 +472,155 @@ fn new_with_changes_asks_confirmation() {
     assert!(h.app.dialog.is_none());
     assert!(!h.app.history.can_undo() && !h.app.is_modified());
 }
+
+// ------------------------------------------------------------ paneles
+
+impl Harness {
+    fn rect(&self, key: &str) -> egui::Rect {
+        self.app
+            .layers
+            .rect_of(key)
+            .unwrap_or_else(|| panic!("sin rect para {key}"))
+    }
+
+    fn click_at(&mut self, p: Pos2) {
+        self.move_to(p);
+        self.button(p, true);
+        self.button(p, false);
+        self.frames(1);
+        self.time += 1.0;
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.frame(vec![Event::Text(text.to_string())]);
+    }
+}
+
+fn three_shapes() -> (Document, [u64; 3]) {
+    let mut d = Document::new();
+    let a = d.add(
+        ShapeKind::Rect {
+            rect: Rect::from_xywh(10.0, 10.0, 50.0, 50.0),
+        },
+        Style::default(),
+    );
+    let b = d.add(
+        ShapeKind::Ellipse {
+            rect: Rect::from_xywh(100.0, 10.0, 50.0, 50.0),
+        },
+        Style::default(),
+    );
+    let c = d.add(
+        ShapeKind::Line {
+            a: Vec2::new(0.0, 200.0),
+            b: Vec2::new(100.0, 200.0),
+        },
+        Style::default(),
+    );
+    (d, [a, b, c])
+}
+
+#[test]
+fn layers_rows_top_to_bottom_and_select() {
+    let (d, [a, b, c]) = three_shapes();
+    let mut h = Harness::new(d);
+    // La última forma del documento aparece arriba.
+    assert!(h.rect(&format!("row:{c}")).min.y < h.rect(&format!("row:{b}")).min.y);
+    assert!(h.rect(&format!("row:{b}")).min.y < h.rect(&format!("row:{a}")).min.y);
+    let p = h.rect(&format!("row:{b}")).right_center() - egui::vec2(20.0, 0.0);
+    h.click_at(p);
+    assert_eq!(h.app.selection, vec![b]);
+    h.mods = Modifiers::SHIFT;
+    let p = h.rect(&format!("row:{a}")).right_center() - egui::vec2(20.0, 0.0);
+    h.click_at(p);
+    assert_eq!(h.app.selection, vec![b, a]);
+}
+
+#[test]
+fn layers_toggle_visibility_and_lock_with_undo() {
+    let (d, [a, _, _]) = three_shapes();
+    let mut h = Harness::new(d);
+    let eye = h.rect(&format!("eye:{a}")).center();
+    h.click_at(eye);
+    assert!(!h.app.doc.get(a).unwrap().visible);
+    let lock = h.rect(&format!("lock:{a}")).center();
+    h.click_at(lock);
+    assert!(h.app.doc.get(a).unwrap().locked);
+    assert_eq!(h.app.history.undo.len(), 2);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert!(!h.app.doc.get(a).unwrap().locked);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert!(h.app.doc.get(a).unwrap().visible);
+}
+
+#[test]
+fn layers_rename_inline() {
+    let (d, [a, _, _]) = three_shapes();
+    let mut h = Harness::new(d);
+    let p = h.rect(&format!("row:{a}")).right_center() - egui::vec2(30.0, 0.0);
+    h.move_to(p);
+    h.button(p, true);
+    h.button(p, false);
+    h.button(p, true);
+    h.button(p, false);
+    h.frames(2);
+    // Selecciona todo el texto y lo sustituye.
+    h.key(egui::Key::A, Modifiers::COMMAND);
+    h.type_text("Fondo");
+    h.key(egui::Key::Enter, Modifiers::NONE);
+    assert_eq!(h.app.doc.get(a).unwrap().name, "Fondo");
+    assert_eq!(h.app.history.undo.len(), 1);
+
+    // Esc cancela.
+    h.time += 1.0;
+    h.move_to(p);
+    h.button(p, true);
+    h.button(p, false);
+    h.button(p, true);
+    h.button(p, false);
+    h.frames(2);
+    h.type_text("XYZ");
+    h.key(egui::Key::Escape, Modifiers::NONE);
+    assert_eq!(h.app.doc.get(a).unwrap().name, "Fondo");
+}
+
+#[test]
+fn layers_z_order_buttons() {
+    let (d, [a, b, c]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.select_only(a);
+    h.frames(1);
+    let front = h.rect("btn:front").center();
+    h.click_at(front);
+    assert_eq!(
+        h.app.doc.shapes.iter().map(|s| s.id).collect::<Vec<_>>(),
+        vec![b, c, a]
+    );
+    let down = h.rect("btn:down").center();
+    h.click_at(down);
+    assert_eq!(
+        h.app.doc.shapes.iter().map(|s| s.id).collect::<Vec<_>>(),
+        vec![b, a, c]
+    );
+}
+
+#[test]
+fn properties_drag_is_one_history_entry() {
+    let (d, [a, _, _]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.select_only(a);
+    h.frames(1);
+    let x = h.rect("X").center();
+    h.move_to(x);
+    h.button(x, true);
+    for i in 1..=8 {
+        h.move_to(x + egui::vec2(5.0 * i as f32, 0.0));
+    }
+    h.button(x + egui::vec2(40.0, 0.0), false);
+    h.frames(1);
+    let bx = h.app.doc.get(a).unwrap().bounds().min.x;
+    assert!(bx > 10.0, "X debía aumentar: {bx}");
+    assert_eq!(h.app.history.undo.len(), 1, "un arrastre = una entrada");
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.doc.get(a).unwrap().bounds().min.x, 10.0);
+}

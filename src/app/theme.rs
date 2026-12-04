@@ -55,7 +55,7 @@ pub fn apply(ctx: &egui::Context) {
         w.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
         w.inactive.bg_fill = WIDGET_BG;
         w.inactive.weak_bg_fill = WIDGET_BG;
-        w.inactive.bg_stroke = Stroke::new(1.0, BORDER);
+        w.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(0x3a, 0x3f, 0x3c));
         w.inactive.fg_stroke = Stroke::new(1.0, TEXT);
         w.hovered.bg_fill = WIDGET_HOVER;
         w.hovered.weak_bg_fill = WIDGET_HOVER;
