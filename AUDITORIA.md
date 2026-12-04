@@ -19,10 +19,10 @@ La columna «Después» se rellena al cerrar cada función, con el commit y las 
 | Pegar en el mismo sitio | Parcial | Pegar usa la misma posición solo si está libre; si hay una copia idéntica desplaza +10. Falta una orden explícita que pegue siempre en la posición original | **Implementada** (959674f): `Action::PasteInPlace`, Ctrl+Mayús+V; `paste_in_place_*` |
 | Copiar como SVG | Implementada | `export_svg::selection_svg` + `ctx.copy_text`; portapapeles del sistema solo con la feature `portapapeles-sistema` (D15) | Implementada (sin cambios) |
 | Alinear y distribuir | Implementada | `ops::align/distribute`; `align_is_one_history_entry_and_undoes` y pruebas de `ops` | Implementada (sin cambios) |
-| Guías | No implementada | No hay modelo ni dibujo de guías | pendiente (tanda 3, punto 6) |
-| Reglas | No implementada | — | pendiente (tanda 3, punto 6) |
+| Guías | No implementada | No hay modelo ni dibujo de guías | **Implementada** (9238ccc, a9dcc87): `Document.guides`, esquema 3, `edit_guides`; pruebas `drag_from_*_ruler_*`, `moving_a_guide_*`, `exports_ignore_guides`, `v2_fixture_opens_and_migrates_without_guides` |
+| Reglas | No implementada | — | **Implementada** (a9dcc87): `paint_rulers`, `ruler_step`, Ctrl+K; `ruler_step_adapts_to_zoom`, `rulers_do_not_shift_world_coordinates` |
 | Rejilla | No implementada | — | **Implementada** (25db5cc) para la rejilla: `GridSettings`, `geom::snap_*`, `paint_grid`; pruebas `grid_*`, `snap_*`, `*_with_snap_*`. El ajuste a guías depende del punto 6 |
-| Ajuste (snap) al mover y escalar | No implementada | Solo Shift restringe al crear (`canvas::constrain`) | **Implementada** (25db5cc) para la rejilla: `GridSettings`, `geom::snap_*`, `paint_grid`; pruebas `grid_*`, `snap_*`, `*_with_snap_*`. El ajuste a guías depende del punto 6 |
+| Ajuste (snap) al mover y escalar | No implementada | Solo Shift restringe al crear (`canvas::constrain`) | **Implementada** (25db5cc, a9dcc87): rejilla y guías al crear, mover y escalar, Alt lo suspende; `geom::snap_*`, `*_with_snap_*`, `snap_to_guides_for_create_move_and_resize` |
 | Rotación con Shift (15°) | No implementada | Sin rotación en el modelo ni en la interfaz | **Implementada** (a59ea03): `ops::rotate`, `ops::rotation_angle`, `rotate_handle_*`, `rotate90_shortcuts_menu_actions_and_undo` |
 | Voltear horizontal y vertical | No implementada | Solo un escalado negativo se normaliza (`scale_flip_normalizes_rect`); no hay orden de voltear | **Implementada** (85afbd1, b52a8d1): `ops::flip`, `flip_*`, `flip_ignores_hidden_shapes_and_needs_a_visible_one` |
 | Bloquear y ocultar | Implementada | `ops::set_visible/set_locked`; `layers_toggle_visibility_and_lock_with_undo` | Implementada (sin cambios) |
@@ -117,6 +117,14 @@ Colaboración en tiempo real, comentarios compartidos, nube, cuentas, permisos, 
 agentes, generadores de sitios o apps, pizarras, presentaciones, animación, modo de
 desarrollo con servidor, mercado de plugins y servidor MCP. No hay controles para nada
 de esto.
+
+## Resultado de la tanda 3
+
+F1 queda **completa**: todas sus funciones están Implementadas, con aprobación del
+Evaluador y del Supervisor (ver `docs/tanda3/estado.md`). `cargo test`: 255 pasadas,
+1 ignorada (medición); clippy sin avisos; humo `SMOKE OK`. Con 1000 formas, el frame
+de interfaz pasa de 0,150 ms a 0,180 ms con rejilla, reglas y 20 guías visibles (sin
+regresión apreciable). F2–F9 siguen en el estado «Antes»: no se han empezado.
 
 ## Orden de trabajo
 
