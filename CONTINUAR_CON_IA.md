@@ -50,7 +50,7 @@ Estado: las fases 0 a 8 del `PLAN.md` están hechas, con revisión del superviso
 
 Lo que NO hace (ver «No implementado» en el README): editar nodos de una ruta ya
 creada, portapapeles del sistema (hay uno interno, D15; Ctrl+D también duplica), texto, degradados,
-opacidad por forma, efectos, discontinuos y extremos de trazo, booleanas, importar SVG, selector de archivos nativo (hay un
+opacidad por forma, efectos, alineación dentro/fuera del trazo, booleanas, importar SVG, selector de archivos nativo (hay un
 diálogo propio con campo de ruta, D5), varios documentos, archivos recientes,
 autoguardado, preferencias y tema claro. Fuera de alcance: colaboración, componentes,
 auto-layout, plugins, texto avanzado y nube.
@@ -71,7 +71,10 @@ es (0,0)-(width,height).
   `cubic_bbox`, `ellipse_cubics(&Rect) -> [[Vec2; 4]; 4]` (constante `KAPPA`),
   `point_in_polygon_nonzero(p, &[Vec2]) -> bool`.
 - **`model.rs`**: `Color { r, g, b, a }` (serializa como `"#rrggbb[aa]"`), `Style { fill:
-  Option<Color>, stroke: Option<Color>, stroke_width: f32 }`, `PathNode { p, c_in:
+  Option<Color>, stroke: Option<Color>, stroke_width: f32, cap: Cap, join: Join, dash: [f32; 2] }`
+  (`cap`/`join`/`dash` con `serde(default)` y sin serializarse si valen su valor por
+  defecto; `dash = [raya, hueco]`, `[0, 0]` es continuo; `Style::dash_pattern()` da el
+  patrón efectivo; `render::stroke_for` los traduce a `tiny_skia::Stroke`, D24), `PathNode { p, c_in:
   Option<Vec2>, c_out: Option<Vec2> }`, `ShapeKind::{Rect{rect}, Ellipse{rect}, Line{a,b},
   Path{nodes, closed}}` (etiquetado con `"type"`), `Shape { id: u64, name, kind, style,
   visible, locked, group: Option<u64> }` (`group`: mismo valor = mismo grupo, un nivel, id de
@@ -95,9 +98,9 @@ es (0,0)-(width,height).
   (`DEFAULT_LIMIT = 200`). `record(&before)` guarda el estado **anterior** a la
   mutación; `undo(&mut doc) -> bool`, `redo(&mut doc) -> bool`, `can_undo`, `can_redo`,
   `clear`.
-- **`io.rs`**: `const SCHEMA_VERSION: u32 = 3`, `FileFormat { schema_version, app,
+- **`io.rs`**: `const SCHEMA_VERSION: u32 = 4`, `FileFormat { schema_version, app,
   document }`, `to_json(&Document) -> String`, `from_json(&str) -> Result<Document,
-  IoError>` (rechaza versión ausente, 0, no entera o mayor que la soportada; migra desde la 1 y la 2
+  IoError>` (rechaza versión ausente, 0, no entera o mayor que la soportada; migra desde la 1, la 2 y la 3
   con la función privada `migrate`, aplicada dentro de `from_json`),
   `validate_and_repair(&mut Document)`, `save(path, &doc)`, `load(path)`. `MAX_ID = 2^53`.
 - **`render.rs`**: el rasterizador único. `shape_path(&ShapeKind) ->
@@ -162,7 +165,7 @@ Pruebas de integración en `tests/` (`camera`, `export`, `geometry`, `hit_testin
    no invalida la caché de render (`guide_gen`; la clave de render usa `raster_gen()`).
    No uses `edit()` ni toques `doc_gen` para guías, ni `edit_guides()` para formas
    (ver D23.3).
-3. **`schema_version`.** Hoy es 3 (`io::SCHEMA_VERSION`; la 2 añadió `Shape.group` y la 3 `Document.guides`, migraciones en la función privada `io::migrate`, llamada por `from_json`). Si cambias lo que se
+3. **`schema_version`.** Hoy es 4 (`io::SCHEMA_VERSION`; la 2 añadió `Shape.group`, la 3 `Document.guides` y la 4 `Style.cap/join/dash`, migraciones en la función privada `io::migrate`, llamada por `from_json`). Si cambias lo que se
    guarda de forma incompatible (campo obligatorio nuevo, semántica distinta):
    sube la constante, añade en `from_json` un paso de migración de cada versión
    anterior a la actual (los campos opcionales nuevos con `#[serde(default)]` pueden no

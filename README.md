@@ -130,6 +130,14 @@ La ventana tiene cinco zonas:
 - **Propiedades** (derecha, abajo):
   - Con selección: X, Y, ancho y alto, relleno y trazo (color y grosor). Con varias
     formas, la geometría es la del rectángulo común y el estilo se aplica a todas.
+  - **Opciones de trazo** (solo con trazo y grosor mayor que 0): **Patrón** (Continuo,
+    Discontinuo, Punteado; con Raya y Hueco editables, en unidades de mundo), **Extremo**
+    (Plano, Redondo, Cuadrado) y **Unión** (Inglete, Redonda, Bisel). Cada cambio es una
+    entrada del historial, se aplica a toda la selección y lo heredan las formas nuevas.
+    El grosor y el patrón no se escalan al escalar la forma. Se exportan al SVG
+    (`stroke-dasharray`, `stroke-linecap`, `stroke-linejoin`) y al PNG.
+
+    ![Opciones de trazo](docs/capturas/21-opciones-de-trazo.png)
   - Sin selección: tamaño de la mesa de trabajo y color de fondo.
 - **Barra de estado**: mensajes (guardado, exportado, errores), número de formas
   seleccionadas, zoom y coordenadas del cursor en el mundo.
@@ -308,14 +316,19 @@ ventana con cambios sin guardar piden confirmación («Descartar cambios» o
 
 ## Archivos
 
-- **`.trazo.json`**: JSON con `schema_version` (actual: 3), `app` y `document`.
+- **`.trazo.json`**: JSON con `schema_version` (actual: 4), `app` y `document`.
   - La versión 2 añade los grupos: cada forma de un grupo lleva `"group": <id>`
     (el campo no aparece en las formas sueltas). Los archivos de la versión 1
-    siguen abriéndose (se migran al abrirlos y se guardan como versión 3); una versión antigua
+    siguen abriéndose (se migran al abrirlos y se guardan como versión 4); una versión antigua
     de Trazo no abre los archivos v2.
   - La versión 3 añade las guías: `"guides": [{"axis": "horizontal"|"vertical", "pos": n}]`
     (el campo no aparece si no hay guías). Los archivos v1 y v2 siguen abriéndose y las
     guías no finitas se descartan al abrir. Una versión antigua de Trazo no abre los v3.
+  - La versión 4 añade a `style` las opciones de trazo: `"cap": "round"|"square"`,
+    `"join": "round"|"bevel"` y `"dash": [raya, hueco]`; cada campo solo aparece si no
+    vale su valor por defecto (plano, inglete, continuo), así que un archivo sin
+    opciones de trazo se ve igual que antes. Los archivos v1 a v3 siguen abriéndose sin
+    cambios visuales; una versión antigua de Trazo no abre los v4.
   - Los colores se guardan como `"#rrggbb"` o `"#rrggbbaa"`.
   - Al abrir se rechazan versiones más nuevas que la soportada y documentos
     inválidos (ids duplicados, grosores negativos, coordenadas no finitas), con un
@@ -323,6 +336,8 @@ ventana con cambios sin guardar piden confirmación («Descartar cambios» o
 - **SVG**:
   - `viewBox="0 0 ancho alto"`, con el fondo como `<rect>`.
   - Exporta solo las formas visibles, en orden.
+  - Las opciones de trazo se escriben solo si no son las de por defecto
+    (`stroke-dasharray="raya hueco"`, `stroke-linecap`, `stroke-linejoin`).
   - Cada forma lleva `id="shape-N"` y `data-name`; las de un grupo añaden
     `data-group="<id>"` (sin envolverlas en `<g>`, para no alterar el orden).
 - **PNG**: se rasteriza la mesa de trabajo a escala 1x o 2x, con el mismo
@@ -341,7 +356,8 @@ Estas funciones no existen en esta versión:
 - **Texto**.
 - **Degradados, patrones, opacidad por forma y efectos** (sombras, desenfoque). El
   relleno y el trazo son colores sólidos; el canal alfa del color sí se respeta.
-- **Opciones de trazo**: discontinuo, extremos, uniones y alineación del trazo.
+- **Alineación del trazo** (dentro/fuera del contorno): el trazo siempre va centrado
+  sobre el contorno (`DECISIONES.md`, D24). Patrón, extremos y uniones sí existen.
 - **Operaciones booleanas** entre formas.
 - **Importar SVG** u otros formatos; solo se abre `.trazo.json`.
 - **Selector de archivos nativo**: abrir, guardar y exportar usan un diálogo propio

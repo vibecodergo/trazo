@@ -510,3 +510,55 @@ quedar fuera de la rejilla.
 numéricas ni bloqueo de guías; el ajuste de mover solo considera guías y rejilla, no
 bordes de otras formas; con la selección bajo una regla visible sus tiradores quedan
 tapados.
+
+## D24. Opciones de trazo (tanda 4, punto 1)
+
+**Verificado** (leyendo el código de `tiny-skia 0.12` en `~/.cargo/registry` y con pruebas)
+1. API de tiny-skia 0.12: `Stroke { width, miter_limit (4.0 por defecto), line_cap:
+   LineCap::{Butt, Round, Square}, line_join: LineJoin::{Miter, MiterClip, Round, Bevel},
+   dash: Option<StrokeDash> }`; `StrokeDash::new(Vec<f32>, f32) -> Option<_>` (longitud par
+   y al menos 2, sin negativos, suma positiva y finita, desfase finito). Un patrón de raya
+   0 con extremo redondo dibuja puntos (prueba `round_cap_with_zero_dash_draws_dots`).
+2. **Modelo**: `Style` gana `cap: Cap`, `join: Join` y `dash: [f32; 2]` con
+   `serde(default, skip_serializing_if)`: un documento sin opciones de trazo se escribe
+   igual que antes salvo `schema_version`. **Desviación del diseño**: el diseño pedía
+   `dash: Vec<f32>`; `Style` es `Copy` y se usa por valor en todo el código, así que se
+   guarda el par `[raya, hueco]` (en unidades de mundo; `[0, 0]` o cualquier par sin
+   longitud total positiva = continuo, `Style::dash_pattern()`). Patrones con más
+   segmentos no se pueden expresar (limitación).
+3. **PNG idéntico byte a byte** para los documentos existentes: con los valores por
+   defecto `render::stroke_for` produce exactamente el `Stroke` anterior. Prueba
+   `existing_documents_render_byte_identical` (hash FNV-1a y longitud del PNG de
+   `ejemplos/demo`, el fixture y los v1/v2, a 1x y 2x; los valores se calcularon con el
+   código anterior al cambio).
+4. **Esquema 4**: migración 3 -> 4 sin conversión (los campos nuevos toman su valor por
+   defecto); fixture `tests/fixtures/ejemplo-v3.trazo.json`. `validate_and_repair` rechaza
+   un `dash` no finito o negativo.
+5. **SVG**: `stroke-dasharray="raya hueco"`, `stroke-linecap` y `stroke-linejoin` solo si
+   no son los valores por defecto de SVG, y solo con trazo visible; el SVG de documentos
+   antiguos no cambia (las pruebas con cadenas exactas siguen pasando).
+6. **Propiedades**: Patrón (Continuo/Discontinuo/Punteado), Raya y Hueco, Extremo y Unión,
+   solo con trazo y grosor mayor que 0 (si no, no habría efecto). Cada clic o cambio es una
+   sola entrada de historial, se aplica a toda la selección y a `new_style`. «Discontinuo»
+   propone raya 4 y hueco 3 veces el grosor; «Punteado» pone raya 0, hueco 2 veces el
+   grosor y extremo redondo en la misma entrada. El grosor y el patrón no se escalan al
+   escalar (prueba `geometric_ops_keep_stroke_options_unscaled`).
+7. **Rendimiento** (`cargo test --release --test export -- --ignored --nocapture
+   perf_dashed_vs_continuous_1000_shapes`, 1000 elipses de 34 x 30, rasterizado completo
+   de la mesa): 21,1 ms continuo, 22,9 ms discontinuo (+8 %), 38,1 ms punteado con extremo
+   redondo (+80 %: muchísimos puntos). No es un problema, pero conviene saberlo.
+
+**Hipótesis** (no verificadas)
+1. **Paridad PNG/SVG**: no hay rasterizador de SVG sin añadir una dependencia, así que no se
+   compara el SVG rasterizado; se verifica que los atributos escritos (`dasharray`,
+   `linecap`, `linejoin`) son los que corresponden a cada valor y que el PNG cambia con
+   cada opción. Que un visor de SVG pinte exactamente igual que tiny-skia (en particular los
+   puntos de raya 0 con extremo redondo, que la especificación de SVG pide dibujar) no se
+   ha comprobado con ningún visor.
+2. El límite de inglete es el de tiny-skia (4) y SVG usa 4 por defecto: se supone que
+   coinciden; no se expone.
+
+**Pendiente: alineación del trazo (dentro/fuera)**. No se hace: tiny-skia no la ofrece,
+habría que recortar con una `Mask` por forma (`Mask::new` ocupa el lienzo entero, caro con
+1000 formas) y el SVG necesitaría `clipPath` o `mask` por forma, sin garantía de que el
+resultado sea igual. No hay control en la interfaz (README, «No implementado»).

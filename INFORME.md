@@ -145,6 +145,17 @@ Comandos ejecutados tras cada punto (Linux, Xvfb); el detalle de cada decisión 
   20-reglas-y-guias.png` (se regeneraron `19-menu-ver-rejilla.png`, que ahora tiene las
   entradas de reglas y guías, y la nueva 20). Esquema 3 con fixture v2 y migración.
 
+## Tanda 4: funciones de la segunda fase (en curso)
+
+- **Punto 1, opciones de trazo (D24)**: `cargo test` → 269 pasadas, 0 fallidas, 2
+  ignoradas (las mediciones); `cargo clippy --all-targets` → 0 avisos; `--capturas` →
+  `CAPTURAS OK ... 21-opciones-de-trazo.png` (el panel Propiedades tiene filas nuevas:
+  cambian las capturas con una forma seleccionada, solo en esa zona; `08-zoom.png` se dejó
+  como estaba); `--smoke` → `SMOKE OK`. Esquema 4 con fixture v3. Los documentos
+  existentes se rasterizan idénticos byte a byte (`existing_documents_render_byte_identical`).
+  Medición de 1000 elipses (rasterizado completo, release): 21,1 ms continuo, 22,9 ms
+  discontinuo, 38,1 ms punteado. Alineación dentro/fuera: pendiente, sin control.
+
 ## Qué no está implementado
 
 Está listado en `README.md` → «No implementado». Lo principal:
