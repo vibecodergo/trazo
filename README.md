@@ -255,11 +255,12 @@ cambiar el tamaño de la rejilla ni guías.
 
 «Mostrar reglas» (Ver, Ctrl+K) superpone una regla de 18 píxeles arriba y otra a la
 izquierda del lienzo, con marcas en unidades de mundo cuyo paso se adapta al zoom (las
-reglas tapan esa franja del lienzo; al ocultarlas no queda ningún hueco). Arrastrar
+reglas tapan esa franja del lienzo, también los tiradores de la selección que queden debajo; al ocultarlas no queda ningún hueco). Arrastrar
 desde la regla de arriba crea una **guía horizontal**; desde la de la izquierda, una
 **guía vertical** (con cualquier herramienta; mientras se arrastra se ve su valor, y
 con el ajuste a la rejilla activado cae en un múltiplo). Con la herramienta
-**Seleccionar** se puede agarrar una guía (a 4 píxeles) y moverla; soltarla sobre la
+**Seleccionar** se puede agarrar una guía (a 4 píxeles, con prioridad sobre la forma que
+haya debajo, pero no sobre los tiradores de la selección) y moverla; soltarla sobre la
 regla de su borde, o fuera del lienzo, la borra. Con otras herramientas las guías no se
 mueven (así no estorban al dibujar). Cada creación, movimiento o borrado es una entrada
 del historial y se guarda en el archivo (esquema 3). Las guías solo se ven en pantalla

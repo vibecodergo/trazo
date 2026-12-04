@@ -451,8 +451,9 @@ quedar fuera de la rejilla.
    `#[serde(default, skip_serializing_if = "Vec::is_empty")]`. `GuideAxis::Horizontal` es
    una línea horizontal (y = `pos`, se crea desde la regla de arriba) y `Vertical` una
    vertical (x = `pos`, desde la regla de la izquierda); se serializan en minúsculas.
-2. `SCHEMA_VERSION` pasa a 3 porque una versión anterior de Trazo descartaría las guías
-   sin avisar (serde ignora campos desconocidos). Migración 2→3 en `io::migrate`
+2. `SCHEMA_VERSION` pasa a 3 para que una versión anterior de Trazo (que rechaza
+   `schema_version` mayores con `UnsupportedVersion`) no abra archivos con guías en lugar
+   de perderlas en silencio al guardarlos. Migración 2→3 en `io::migrate`
    (descarta guías que traiga una v1/v2 por error); fixture `ejemplo-v2.trazo.json` y
    prueba de que abre, conserva los grupos y se guarda como v3 sin campo `guides`.
 3. `validate_and_repair` descarta las guías no finitas sin error (no son datos de dibujo).
@@ -479,7 +480,8 @@ quedar fuera de la rejilla.
    entrada de historial. Las ediciones van por `TrazoApp::edit_guides()`, que registra el
    estado previo igual que `edit()` pero suma a `guide_gen`; la clave de render usa
    `raster_gen() = doc_gen - guide_gen`, así que crear/mover guías **no re-rasteriza**
-   (prueba con `render_count`). Deshacer/rehacer sí re-rasteriza (innecesario pero
+   (prueba con `render_count`; regla de arquitectura en CONTINUAR_CON_IA.md §4.2).
+   Deshacer/rehacer sí re-rasteriza (innecesario pero
    correcto).
 4. Las guías se pintan con el `Painter` (también con las reglas ocultas) y no se exportan
    (PNG, SVG y SVG de selección idénticos con y sin guías: prueba).
@@ -494,6 +496,11 @@ quedar fuera de la rejilla.
 7. Capturas: `20-reglas-y-guias.png` (nueva) y `19-menu-ver-rejilla.png` (regenerada, con
    las dos entradas nuevas). No se regeneró el resto: la barra y el lienzo no cambian
    con las reglas ocultas.
+
+8. Prioridades al pulsar con Seleccionar: tiradores de la selección (giro y escala)
+   primero; luego una guía a 4 px, que gana a la forma que haya debajo; luego las formas.
+   Bajo una regla visible la franja de 18 px tapa lo que haya debajo (también tiradores).
+   El cursor sigue el mismo orden (prueba `cursor_priority_matches_click_priority...`).
 
 **Limitaciones**: las reglas no muestran la posición del cursor; no hay guías
 numéricas ni bloqueo de guías; el ajuste de mover solo considera guías y rejilla, no

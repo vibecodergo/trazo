@@ -2292,3 +2292,35 @@ fn resize_with_shift_keeps_ratio_and_snaps_the_dragged_point() {
     assert!(snapped(b.max.x) || snapped(b.max.y), "{b:?}");
     assert_eq!(h.app.history.undo.len(), 1);
 }
+
+#[test]
+fn cursor_priority_matches_click_priority_handles_before_guides() {
+    use crate::model::GuideAxis;
+    let (mut d, id) = one_rect(); // esquina inferior derecha en (300, 200)
+    d.guides = vec![guide(GuideAxis::Horizontal, 200.0)];
+    let mut h = Harness::new(d);
+    h.app.selection = vec![id];
+    h.frames(2);
+    // Sobre el tirador de la esquina (que está en la guía) manda el tirador.
+    let corner = h.screen(Vec2::new(300.0, 200.0));
+    assert_eq!(
+        canvas::cursor_for_test(&h.app, corner),
+        egui::CursorIcon::ResizeNwSe
+    );
+    // Más a la derecha, solo la guía.
+    let on_guide = h.screen(Vec2::new(500.0, 200.0));
+    assert_eq!(
+        canvas::cursor_for_test(&h.app, on_guide),
+        egui::CursorIcon::ResizeVertical
+    );
+    // Bajo una regla visible no hay cursor de guía.
+    h.app.grid.rulers = true;
+    h.app.doc.guides = vec![guide(GuideAxis::Vertical, 0.0)];
+    h.frames(2);
+    let o = h.app.canvas.origin;
+    let under = o + egui::vec2(9.0, 300.0);
+    assert_ne!(
+        canvas::cursor_for_test(&h.app, under),
+        egui::CursorIcon::ResizeHorizontal
+    );
+}

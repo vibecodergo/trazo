@@ -529,6 +529,15 @@ fn rasterize(app: &mut TrazoApp, cam_px: &Camera, key: &RenderKey) -> tiny_skia:
 }
 
 #[cfg(test)]
+pub(super) fn cursor_for_test(app: &TrazoApp, p: Pos2) -> CursorIcon {
+    let view = View {
+        origin: app.canvas.origin,
+        cam: app.camera,
+    };
+    hover_cursor(app, &view, Some(p))
+}
+
+#[cfg(test)]
 pub(super) fn rasterize_for_test(
     app: &mut TrazoApp,
     cam_px: &Camera,
@@ -555,16 +564,20 @@ fn hover_cursor(app: &TrazoApp, view: &View, hover: Option<Pos2>) -> CursorIcon 
     {
         return CursorIcon::Grab;
     }
-    if let Some(i) = hit_guide(app, view, h) {
-        return match app.doc.guides[i].axis {
-            GuideAxis::Horizontal => CursorIcon::ResizeVertical,
-            GuideAxis::Vertical => CursorIcon::ResizeHorizontal,
-        };
-    }
     if let Some(b) = editable_bounds(app)
         && let Some(handle) = screen_handle_hit(view, &b, h)
     {
         return handle_cursor(handle);
+    }
+    // Misma prioridad que al pulsar: tiradores primero y, bajo una regla visible,
+    // nunca una guía.
+    let in_ruler =
+        app.grid.rulers && (h.y < view.origin.y + RULER_PX || h.x < view.origin.x + RULER_PX);
+    if !in_ruler && let Some(i) = hit_guide(app, view, h) {
+        return match app.doc.guides[i].axis {
+            GuideAxis::Horizontal => CursorIcon::ResizeVertical,
+            GuideAxis::Vertical => CursorIcon::ResizeHorizontal,
+        };
     }
     let tol = HIT_TOL_PX / view.cam.zoom;
     match hit::hit_test(&app.doc, view.to_world(h), tol) {

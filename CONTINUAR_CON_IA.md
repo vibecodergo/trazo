@@ -157,6 +157,11 @@ Pruebas de integración en `tests/` (`camera`, `export`, `geometry`, `hit_testin
    foco de teclado, solo si el documento cambió. **Cada gesto es una sola entrada**
    (un arrastre, un cambio de color, un campo numérico). Nunca modifiques `app.doc`
    directamente ni llames a `history.record` por tu cuenta para una edición.
+   **Excepción: las guías** (`Document.guides`) se editan con `TrazoApp::edit_guides()`,
+   que usa el mismo `pending`/`commit_pending` (misma entrada de historial por gesto) pero
+   no invalida la caché de render (`guide_gen`; la clave de render usa `raster_gen()`).
+   No uses `edit()` ni toques `doc_gen` para guías, ni `edit_guides()` para formas
+   (ver D23.3).
 3. **`schema_version`.** Hoy es 3 (`io::SCHEMA_VERSION`; la 2 añadió `Shape.group` y la 3 `Document.guides`, migraciones en la función privada `io::migrate`, llamada por `from_json`). Si cambias lo que se
    guarda de forma incompatible (campo obligatorio nuevo, semántica distinta):
    sube la constante, añade en `from_json` un paso de migración de cada versión
@@ -285,7 +290,7 @@ cambio de modelo o esquema, y pruebas.
 6. **Rejilla, ajuste, reglas y guías** (hecho, D21-D23; faltan el tamaño de rejilla
    editable, persistir las preferencias, guías numéricas y ajuste a bordes de otras
    formas). `Document.guides` (esquema 3), `TrazoApp::edit_guides` y `raster_gen`,
-   `Gesture::Guide`, `paint_rulers`/`paint_guides` y `geom::SnapTargets` en `canvas.rs`. `GridSettings` en `app/mod.rs` (`TrazoApp.grid`),
+   `Gesture::Guide`, `paint_rulers`/`paint_guides` y `SnapTargets` (en `src/geom.rs`). `GridSettings` en `app/mod.rs` (`TrazoApp.grid`),
    `geom::{snap_value, snap_axis, snap_rect_move, snap_point}`, `paint_grid` y el tipo
    `Snap` en `canvas.rs`, menú Ver. Plan original:
    - Archivos: `src/app/mod.rs` (estado `grid_size`, `snap`), `src/app/canvas.rs`
