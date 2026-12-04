@@ -53,8 +53,9 @@ impl Smoke {
         ctx.request_repaint();
         match self.frame {
             5 => self.interact(app),
-            7 => self.export(app),
-            12 => {
+            // La captura va antes de exportar: así la barra de estado no muestra
+            // rutas del sistema de archivos en la imagen.
+            9 => {
                 let shot = self.shot.clone();
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
                     egui::ScreenshotCallback::new(move |img| {
@@ -73,12 +74,18 @@ impl Smoke {
                 if let Err(e) = save_color_image(&img, &path) {
                     fail(e);
                 }
+                self.export(app);
                 println!(
                     "SMOKE OK svg={} png={} screenshot={w}x{h}",
                     self.svg_len, self.png_len
                 );
                 self.done = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                // Salida directa en lugar de ViewportCommand::Close: bajo Xvfb, winit
+                // 0.30 puede entrar en pánico al consultar la posición de una ventana
+                // ya destruida (ver DECISIONES, D12). La verificación ya terminó.
+                use std::io::Write;
+                let _ = std::io::stdout().flush();
+                std::process::exit(0);
             }
         }
     }
