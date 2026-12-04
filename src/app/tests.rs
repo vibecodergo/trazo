@@ -625,6 +625,29 @@ fn properties_drag_is_one_history_entry() {
     assert_eq!(h.app.doc.get(a).unwrap().bounds().min.x, 10.0);
 }
 
+#[test]
+fn tab_between_fields_is_one_entry_per_field() {
+    let (d, [a, _, _]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.select_only(a);
+    h.frames(1);
+    let x = h.rect("X").center();
+    h.click_at(x);
+    h.key(egui::Key::A, Modifiers::COMMAND);
+    h.type_text("200");
+    h.key(egui::Key::Tab, Modifiers::NONE);
+    h.key(egui::Key::A, Modifiers::COMMAND);
+    h.type_text("300");
+    h.key(egui::Key::Enter, Modifiers::NONE);
+    h.frames(2);
+    let b = h.app.doc.get(a).unwrap().bounds();
+    assert_eq!((b.min.x, b.min.y), (200.0, 300.0));
+    assert_eq!(h.app.history.undo.len(), 2, "X e Y: dos entradas");
+    h.app.undo();
+    let b = h.app.doc.get(a).unwrap().bounds();
+    assert_eq!(b.min.x, 200.0, "deshacer solo revierte Y");
+}
+
 // ------------------------------------------------------------ rendimiento
 
 #[test]

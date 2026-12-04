@@ -126,6 +126,9 @@ pub struct TrazoApp {
     /// Si un campo de texto tenía el foco al final del frame anterior: las teclas
     /// que lo cierran (Esc, Enter) no deben disparar atajos globales.
     text_focus_last_frame: bool,
+    /// Widget con foco de teclado al final del frame anterior: si cambia (Tab entre
+    /// campos) la edición en curso se confirma, una entrada de historial por campo.
+    focus_last_frame: Option<egui::Id>,
 }
 
 impl TrazoApp {
@@ -151,6 +154,7 @@ impl TrazoApp {
             modified_cache: (0, false),
             window_title: String::new(),
             text_focus_last_frame: false,
+            focus_last_frame: None,
         }
     }
 
@@ -177,11 +181,14 @@ impl TrazoApp {
     }
 
     fn maybe_commit(&mut self, ctx: &egui::Context) {
+        let focused = ctx.memory(|m| m.focused());
+        let focus_changed = focused != self.focus_last_frame;
+        self.focus_last_frame = focused;
         if self.pending.is_none() {
             return;
         }
         let pointer_down = ctx.input(|i| i.pointer.any_down());
-        if !pointer_down && !ctx.egui_wants_keyboard_input() {
+        if !pointer_down && (focus_changed || !ctx.egui_wants_keyboard_input()) {
             self.commit_pending();
         }
     }
