@@ -221,3 +221,95 @@ Con 1000 formas la interacción va a unos 16-18 fps.
 2. I1: aplicar al menos el descarte por vista y la composición con la textura previa durante el paneo,
    o documentar en el README la cota de formas para que la interacción sea fluida.
 3. M1-M6 son recomendables, pero no bloquean.
+
+---
+
+# Re-revisión (commits da264cf..d00a03c; HEAD 3d3ee99, que solo añade CLAUDE.md)
+
+## Veredicto: **APROBADO**
+
+B1, I1, M1, M2, M3, M4, M5 y M6 están corregidos, y lo he comprobado midiendo, no solo leyendo el código. La
+caché de capas no introduce regresiones funcionales. `request_repaint_after` no deja ningún repintado
+periódico en reposo. Quedan tres observaciones menores (R1–R3) que no impiden aprobar.
+
+## Cifras nuevas
+
+| Métrica | Antes | Ahora | Evidencia |
+|---|---|---|---|
+| Binario release | 9 042 928 B | **9 054 736 B** | `cargo build --release`; `ls -l target/release/trazo` |
+| RSS máx. en modo humo | 133 600 kB | **133 660 kB** | `xvfb-run … /usr/bin/time -v target/release/trazo --smoke …` → `SMOKE OK svg=1014 png=18426 screenshot=1280x800`, `Exit status: 0` |
+| RSS tras interactuar (zoom, paneo, mover) | — | VmHWM 131 492 kB | `/proc/<pid>/status` |
+| Hilos | 10 | **10**: el principal, 4 de llvmpipe, 4 de la cola de gallium y `disk$0`; ninguno es propio | `ls /proc/<pid>/task`, `ps -T` |
+| CPU en reposo | 0 ticks/3 s | **0 ticks/3 s**; **0 ticks en 5 s tras 6 pasos de rueda**; **0 ticks en 5 s tras paneo y arrastre** | `xdotool click 4`, arrastre con el botón 2 y con el 1, `/proc/<pid>/stat` |
+| `repaint_delay` en reposo tras el zoom | — | `u64::MAX` (no hay repintado programado) | bench `src/bin/frame2.rs`, `FullOutput.viewport_output` |
+| Frame de zoom con rueda | 54,7 ms (1000) | **0,20 ms (1000) / 0,17 ms (5000)**; 0 re-rasterizados mientras gira la rueda y 1 unos 130 ms después del último paso | `frame2` |
+| Frame de paneo con botón central | ~55 ms | **0,18 ms (1000) / 0,20 ms (5000)**; 0 re-rasterizados durante el paneo y 1 al soltar (40 ms / 225 ms) | `frame2` |
+| Frame al mover la forma de arriba | ~55 ms | **2,7 ms (1000) / 3,4 ms (5000)** | `frame2` |
+| Frame al escalar con tirador la forma del fondo | ~55 ms | **4,6 ms (1000) / 5,3 ms (5000)** | `frame2` |
+| `cargo test` | 144 | **151 pasan, 0 fallan, 0 ignoradas** | `cargo test` |
+| Humo repetido | — | **10/10 OK**, ningún pánico | bucle de 10 ejecuciones de `xvfb-run … --smoke` |
+| Cierre normal sin cambios (WM_DELETE_WINDOW) | — | **8/8 con rc=0**, ningún pánico de winit | python-xlib envía `WM_DELETE_WINDOW` bajo Xvfb |
+
+En el primer frame de un gesto de mover o escalar se construye la caché. Ese frame cuesta lo mismo que un
+re-rasterizado completo: unos 60 ms con 1000 formas.
+
+## Comprobación de las correcciones
+
+- **B1**: el README tiene ahora las secciones «No implementado», «Fuera de alcance» y «Rendimiento medido».
+  - Contrasté la lista con el código. `grep -rni "rotat|grupo|clipboard|portapapeles|paste|pegar|snap|alinear|booleana" src/app` no encuentra ninguna implementación ni ningún control para esas funciones.
+  - Los menús siguen teniendo solo Nuevo, Abrir, Guardar, Guardar como, Exportar SVG/PNG, Deshacer, Rehacer, Duplicar, Eliminar, Seleccionar todo y Ajustar vista, y todos funcionan. No hay botones falsos.
+  - Lo que dice el README («el canal alfa del color sí se respeta») coincide con `Alpha::OnlyBlend`.
+- **I1**: se aplican los cuatro mecanismos.
+  - Descarte por vista: `render.rs`, `shape_may_be_visible` y `draw_layers`.
+  - Paneo y zoom diferidos: `canvas.rs:285-303`.
+  - Caché de capas: `canvas.rs:377-433`.
+  - Lista de capas virtualizada: `panels.rs:107-124`.
+  - Las cifras del README coinciden con las mías dentro del margen de ruido.
+- **M1**: `mod.rs:187-197` confirma la edición pendiente cuando cambia el widget con foco. Con mi bench `hist`, en el que antes salía 1 entrada, la prueba `tests.rs` que cubre el mismo caso da ahora 2 entradas, y un deshacer solo revierte Y.
+- **M2**: `editable_ids` se usa para mover y escalar (`canvas.rs:183-190`, `499-503` y `549`). Escenario D de `regr`: con la forma oculta y la bloqueada en la selección, las dos quedan intactas.
+- **M3**: `mod.rs:560-570`. Con el documento modificado, `WM_DELETE_WINDOW` deja el proceso vivo y muestra «Cambios sin guardar» con los botones «Cancelar» y «Descartar cambios» (captura en `/tmp/claude-0/s/188302480086/scratchpad/close_dialog.png`). Al pulsar «Descartar cambios» el proceso termina, sin salida de error.
+- **M4**: `ScrollArea::show_rows`. El frame con el ratón en movimiento baja de 3,8 ms a 0,22 ms con 1000 formas.
+- **M5**: la nueva `docs/captura.png` ya no muestra rutas en la barra de estado, porque la captura se toma antes de exportar (`smoke.rs:56-77`). Muestra «Sin título *» y «Elipse 2 copia», el estado real de la prueba de humo; es aceptable.
+- **M6**: las muestras de color llevan un borde `TEXT_DIM` (`panels.rs:509-520`) y el trazo de la demo pasa a `#4d6b3c`. En la captura, la muestra de trazo ya se distingue. La identidad visual se mantiene: tema oscuro, acento matcha, sin gradientes ni sombras.
+- **Pánico de winit**: el modo de humo termina con `process::exit(0)` tras escribir `SMOKE OK` (`smoke.rs:83-88`). Está documentado en D12.8 y en el README («Problema conocido con Xvfb»). En modo normal no lo reproduje (8/8 cierres limpios).
+
+## Regresiones de la caché de capas
+
+Lo comprobé con `src/bin/regr.rs`. Compara la última textura que se sube a egui (`textures_delta`) con un
+`render_document` completo usando la misma cámara.
+
+```
+A soltar tras mover: movida=true sel=true; textura vs render completo: (2, 18836) (max, bytes distintos)
+B deshacer a mitad: doc==original true historial undo=0 redo=1; textura vs completo (0, 0)
+  rehacer: doc==original false textura vs completo (0, 0)
+C redimensionar a mitad: durante (2, 17711), tras soltar (2, 17711), tamaño textura Some((786, 646)), historial 1
+D oculta+bloqueada en selección: oculta intacta true bloqueada intacta true visible movida true; textura durante (2, 5254) tras soltar (2, 5254)
+```
+
+- **Deshacer durante un gesto (B)**: correcto. `undo` cancela el gesto, confirma el cambio parcial y lo
+  deshace. El arrastre que sigue no edita nada. La textura coincide exactamente con el render completo.
+- **Cambiar el tamaño de la ventana a media operación (C)**: correcto. El tamaño forma parte de la clave
+  de la caché, así que se reconstruye y la textura pasa a 786×646.
+- **Ocultas y bloqueadas (D)**: correcto. `draw_layers` filtra `visible`, y el tramo central se repinta en
+  cada frame, así que las formas bloqueadas no se mueven.
+- **Ventana del zoom con rueda**: termina. El desplazamiento suave de egui sigue emitiendo deltas unos
+  0,15 s y el re-rasterizado llega unos 130 ms después del último. A partir de ahí `repaint_delay` vale
+  `MAX`.
+
+## Observaciones menores pendientes (no bloquean)
+
+- **R1 — menor.** Al soltar un mover o escalar **no** se vuelve a rasterizar todo. Se queda en pantalla la
+  textura compuesta. Tampoco se libera `layer_cache`, es decir, dos pixmaps del tamaño del lienzo (unos
+  2,9 MB cada uno a 1x), hasta el siguiente re-rasterizado fuera de gesto.
+  - Evidencia: con `frame2`, «tras soltar renders 0» en los cuatro casos. En el escenario A, la textura
+    difiere del render completo hasta en 2 niveles en 18 836 bytes.
+  - Visualmente no se nota. Pero contradice D12.3 («al terminar el gesto se vuelve a rasterizar
+    completo») y, en rigor, lo que se ve no coincide píxel a píxel con lo que se exporta (D2).
+  - Arreglo de una línea: en `finish_gesture` (`canvas.rs:615`), cuando el gesto era `Move` o `Resize`,
+    poner `app.canvas.key = None` y `app.canvas.layer_cache = None`.
+- **R2 — menor.** D12.3 dice que la diferencia es «como mucho 2 niveles». Con 1000 formas aleatorias con
+  antialiasing compuestas por capas, mi medición da un máximo de **3**: `composicion vs completo (1000
+  formas AA): max diff 3`, en `frame2`. Conviene corregir la cifra, o desaparece con R1.
+- **R3 — menor, decisión de diseño.** Durante el paneo, las zonas que entran en la vista quedan vacías hasta
+  soltar. Durante el zoom con rueda, la textura se escala con `NEAREST` y se ve pixelada unos 130 ms. Las
+  dos cosas están documentadas en D12.2 y en el README, y son aceptables.
