@@ -9,6 +9,8 @@ use std::path::Path;
 /// Versión del esquema que escribe y entiende esta versión de Trazo.
 pub const SCHEMA_VERSION: u32 = 1;
 pub const APP_NAME: &str = "trazo";
+/// Mayor id de forma admitido al cargar (2^53: entero exacto también en f64/JS).
+pub const MAX_ID: u64 = 1 << 53;
 
 /// Envoltorio del archivo en disco.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -25,8 +27,10 @@ pub enum IoError {
     Io(String),
     /// El texto no es JSON válido.
     InvalidJson(String),
-    /// Falta `schema_version` o no es un entero no negativo.
+    /// Falta `schema_version` (o es `null`).
     MissingVersion,
+    /// `schema_version` existe pero no es un entero no negativo (contiene el valor leído).
+    InvalidVersion(String),
     /// El archivo es de una versión más nueva que la soportada.
     UnsupportedVersion { found: u64, supported: u32 },
     /// JSON válido pero con estructura o valores incorrectos.
@@ -43,6 +47,9 @@ impl fmt::Display for IoError {
                     f,
                     "el archivo no indica \"schema_version\" (¿es un documento de Trazo?)"
                 )
+            }
+            IoError::InvalidVersion(v) => {
+                write!(f, "\"schema_version\" no es un entero válido (se leyó {v})")
             }
             IoError::UnsupportedVersion { found, supported } => write!(
                 f,
@@ -73,7 +80,9 @@ pub fn from_json(s: &str) -> Result<Document, IoError> {
         serde_json::from_str(s).map_err(|e| IoError::InvalidJson(e.to_string()))?;
     let version = match value.get("schema_version") {
         None | Some(serde_json::Value::Null) => return Err(IoError::MissingVersion),
-        Some(v) => v.as_u64().ok_or(IoError::MissingVersion)?,
+        Some(v) => v
+            .as_u64()
+            .ok_or_else(|| IoError::InvalidVersion(v.to_string()))?,
     };
     if version > SCHEMA_VERSION as u64 {
         return Err(IoError::UnsupportedVersion {
@@ -111,6 +120,12 @@ pub fn validate_and_repair(doc: &mut Document) -> Result<(), IoError> {
         if s.id == 0 {
             return bad(format!("la forma {:?} tiene id 0 (reservado)", s.name));
         }
+        if s.id > MAX_ID {
+            return bad(format!(
+                "id de forma demasiado grande: {} (máximo {MAX_ID})",
+                s.id
+            ));
+        }
         if !seen.insert(s.id) {
             return bad(format!("id de forma duplicado: {}", s.id));
         }
@@ -132,8 +147,15 @@ pub fn validate_and_repair(doc: &mut Document) -> Result<(), IoError> {
             *rect = rect.normalized();
         }
     }
+    if doc.next_id > MAX_ID + 1 {
+        return bad(format!(
+            "next_id demasiado grande: {} (máximo {})",
+            doc.next_id,
+            MAX_ID + 1
+        ));
+    }
     if doc.next_id <= max_id {
-        doc.next_id = max_id + 1;
+        doc.next_id = max_id.saturating_add(1);
     }
     doc.next_id = doc.next_id.max(1);
     Ok(())
@@ -248,7 +270,9 @@ mod tests {
         assert_eq!(from_json(&v.to_string()), Err(IoError::MissingVersion));
 
         v["schema_version"] = serde_json::json!("1");
-        assert_eq!(from_json(&v.to_string()), Err(IoError::MissingVersion));
+        let e = from_json(&v.to_string()).unwrap_err();
+        assert!(matches!(e, IoError::InvalidVersion(_)));
+        assert!(e.to_string().contains("no es un entero válido"));
 
         v["schema_version"] = serde_json::json!(SCHEMA_VERSION + 1);
         let e = from_json(&v.to_string()).unwrap_err();
@@ -268,6 +292,19 @@ mod tests {
         d.next_id = 1; // corrupto
         let doc = from_json(&to_json(&d)).unwrap();
         assert_eq!(doc.next_id, 5);
+
+        let mut huge = sample();
+        huge.shapes[0].id = u64::MAX;
+        assert!(matches!(
+            from_json(&to_json(&huge)),
+            Err(IoError::InvalidDocument(_))
+        ));
+        let mut huge_next = sample();
+        huge_next.next_id = u64::MAX;
+        assert!(matches!(
+            from_json(&to_json(&huge_next)),
+            Err(IoError::InvalidDocument(_))
+        ));
 
         let mut dup = sample();
         dup.shapes[1].id = dup.shapes[0].id;

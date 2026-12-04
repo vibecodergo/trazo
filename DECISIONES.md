@@ -113,3 +113,16 @@ que es **hipótesis**.
 9. **Render**: el fondo se pinta solo en la mesa de trabajo; pixmaps acotados a [1, 16384] px por lado.
 10. **SVG**: números a 3 decimales; `id="shape-<id>"` y `data-name` escapado; grosor 0 = sin trazo (también en render).
 11. **Aplanado de Bézier** con cota (3/4)·|segunda diferencia|/n², entre 1 y 1000 segmentos.
+12. **Límites de ids** (tras la evaluación del núcleo, F1/F2): al cargar se rechazan ids de forma mayores que `io::MAX_ID` = 2^53 y `next_id` mayor que 2^53 + 1 (`InvalidDocument`); la reparación de `next_id` y `Document::alloc_id` usan aritmética saturada, sin pánico. `schema_version` presente pero no entero da `IoError::InvalidVersion` ("no es un entero válido"), distinto de `MissingVersion`.
+13. **SVG y XML 1.0** (F3): `escape_xml` omite los caracteres no permitidos en XML 1.0 (controles C0 salvo tab/LF/CR, U+FFFE y U+FFFF).
+
+## D11. Interfaz (fases 5–7, decididas por el Desarrollador)
+
+1. **UI comprobable sin ventana**: el cuerpo de `eframe::App::ui` vive en `TrazoApp::show_ui`; `src/app/tests.rs` lo ejecuta con `egui::Context::run_ui` y eventos sintéticos de ratón y teclado. `LayersState::rects` guarda los rects de los controles del último frame solo para esas pruebas.
+2. **Historial por gesto**: la primera modificación guarda una copia del documento (`TrazoApp::edit`); se registra en `History` al soltar el puntero y sin foco de teclado, y solo si el documento cambió. Un arrastre (en el lienzo o en un campo numérico) es una entrada; una marquesina, ninguna.
+3. **Atajos y campos de texto**: los atajos se ignoran con un diálogo abierto, con un campo de texto enfocado y en el frame siguiente a perder ese foco, para que Esc/Enter que cierran el campo no disparen además acciones globales.
+4. **Estilo de formas nuevas**: rutas abiertas sin relleno, cerradas con el estilo por defecto; las líneas nunca llevan relleno. El relleno y el trazo elegidos en Propiedades pasan a ser el estilo de las siguientes formas.
+5. **Ruta**: Esc con menos de 2 nodos cancela; con 2 o más termina la ruta abierta. Los nodos repetidos (segundo clic de un doble clic) se eliminan.
+6. **Bloqueo y visibilidad**: las formas bloqueadas pueden seleccionarse desde Capas (para cambiar estilo, nombre o desbloquearlas), pero no reciben tiradores ni cambios de geometría. Ocultar una forma la quita de la selección.
+7. **Requisitos del sistema en Linux**: las bibliotecas `libxkbcommon-x11-0` (winit la carga en tiempo de ejecución; sin ella la ventana no arranca en X11) y `libegl1`, además de Mesa. En el contenedor de desarrollo se instalaron con apt para la prueba de humo bajo Xvfb.
+8. **Zoom por teclado de egui desactivado** (`zoom_with_keyboard = false`) para que Ctrl+0 ajuste la vista a la mesa en lugar de cambiar la escala de la interfaz.

@@ -74,8 +74,9 @@ fn sign_or(v: f32, default: f32) -> f32 {
 /// Nuevo bbox al arrastrar `handle` hasta `world_pt`. El borde/esquina opuesto
 /// queda fijo. Si el arrastre cruza el ancla el resultado se voltea (se devuelve
 /// normalizado). Con `keep_ratio` se conserva la proporción original: en esquinas
-/// manda el eje con mayor cambio relativo; en lados, la otra dimensión se escala
-/// simétricamente respecto al centro.
+/// se usa la mayor de las escalas |dx|/ancho y |dy|/alto (el cursor queda dentro
+/// o sobre el borde de la caja, también al encoger); en lados, la otra dimensión
+/// se escala simétricamente respecto al centro.
 pub fn resize_with_handle(
     old_bounds: Rect,
     handle: Handle,

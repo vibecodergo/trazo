@@ -153,7 +153,6 @@ fn next_id_repair() {
 }
 
 #[test]
-#[ignore = "BUG: un id u64::MAX desborda en la reparación de next_id (io.rs:136 `max_id + 1`): pánico al abrir"]
 fn huge_shape_id_does_not_panic() {
     let json = to_json(&sample_doc()).replacen("\"id\": 4", &format!("\"id\": {}", u64::MAX), 1);
     let r = no_panic(|| from_json(&json));
@@ -169,7 +168,6 @@ fn huge_shape_id_does_not_panic() {
 }
 
 #[test]
-#[ignore = "BUG: next_id = u64::MAX se acepta al cargar y Document::alloc_id desborda al añadir (model.rs:307 `id + 1`)"]
 fn huge_next_id_then_add_does_not_panic() {
     let mut j: serde_json::Value = serde_json::from_str(&to_json(&sample_doc())).unwrap();
     j["document"]["next_id"] = serde_json::json!(u64::MAX);

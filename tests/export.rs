@@ -186,7 +186,6 @@ fn svg_escapes_malicious_names() {
 }
 
 #[test]
-#[ignore = "BUG: escape_xml deja pasar U+FFFE/U+FFFF, no permitidos en XML 1.0 (export_svg.rs:17)"]
 fn svg_escapes_non_xml_chars() {
     let mut d = Document::new();
     let id = d.add(ShapeKind::Rect { rect: Rect::from_xywh(0.0, 0.0, 1.0, 1.0) }, Style::default());

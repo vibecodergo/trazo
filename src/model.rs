@@ -301,10 +301,11 @@ impl Document {
         id
     }
 
-    /// Reserva un id nuevo.
+    /// Reserva un id nuevo. No desborda: si `next_id` llegara a `u64::MAX` se
+    /// satura (los documentos cargados se limitan a `io::MAX_ID`).
     pub fn alloc_id(&mut self) -> u64 {
         let id = self.next_id.max(1);
-        self.next_id = id + 1;
+        self.next_id = id.saturating_add(1);
         id
     }
 

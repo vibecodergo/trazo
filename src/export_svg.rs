@@ -13,8 +13,10 @@ pub fn escape_xml(s: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
-            // Caracteres de control no permitidos en XML 1.0: se omiten.
+            // Caracteres no permitidos en XML 1.0 (controles C0 salvo tab/LF/CR,
+            // y los no-caracteres U+FFFE y U+FFFF): se omiten.
             c if (c as u32) < 0x20 && !matches!(c, '\t' | '\n' | '\r') => {}
+            '\u{FFFE}' | '\u{FFFF}' => {}
             c => out.push(c),
         }
     }
@@ -198,6 +200,10 @@ mod tests {
         assert_eq!(
             escape_xml("a&b<c>\"d\"'e'"),
             "a&amp;b&lt;c&gt;&quot;d&quot;&apos;e&apos;"
+        );
+        assert_eq!(
+            escape_xml("x\u{FFFE}y\u{FFFF}z\u{1}\u{10000}"),
+            "xyz\u{10000}"
         );
     }
 
