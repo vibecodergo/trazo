@@ -8,7 +8,7 @@ documentado; `cargo clippy --all-targets` sin avisos.
 Leyenda: **Implementada** (código + prueba) · **Parcial** (se dice qué falta) ·
 **No implementada** · **Fuera de alcance**.
 
-La columna «Después» se rellena al cerrar cada función (ver el final).
+La columna «Después» se rellena al cerrar cada función, con el commit y las pruebas.
 
 ## F1. Selección, organización y precisión
 
@@ -16,17 +16,17 @@ La columna «Después» se rellena al cerrar cada función (ver el final).
 |---|---|---|---|
 | Agrupar, desagrupar, selección como unidad | Implementada | `ops::group/ungroup/expand_to_groups`; `app::tests::ctrl_g_groups_and_undo_redo_is_one_entry`, `click_on_member_selects_whole_group_and_drag_moves_it` | Implementada (sin cambios) |
 | Copiar, cortar, pegar | Implementada | `ops::copy_shapes/paste`, `Action::Copy/Cut/Paste`; `copy_paste_creates_shifted_copies_with_one_entry_each`, `cut_is_one_entry_and_undo_restores` | Implementada (sin cambios) |
-| Pegar en el mismo sitio | Parcial | Pegar usa la misma posición solo si está libre; si hay una copia idéntica desplaza +10. Falta una orden explícita que pegue siempre en la posición original | ver abajo |
+| Pegar en el mismo sitio | Parcial | Pegar usa la misma posición solo si está libre; si hay una copia idéntica desplaza +10. Falta una orden explícita que pegue siempre en la posición original | **Implementada** (959674f): `Action::PasteInPlace`, Ctrl+Mayús+V; `paste_in_place_*` |
 | Copiar como SVG | Implementada | `export_svg::selection_svg` + `ctx.copy_text`; portapapeles del sistema solo con la feature `portapapeles-sistema` (D15) | Implementada (sin cambios) |
 | Alinear y distribuir | Implementada | `ops::align/distribute`; `align_is_one_history_entry_and_undoes` y pruebas de `ops` | Implementada (sin cambios) |
-| Guías | No implementada | No hay modelo ni dibujo de guías | ver abajo |
-| Reglas | No implementada | — | ver abajo |
-| Rejilla | No implementada | — | ver abajo |
-| Ajuste (snap) al mover y escalar | No implementada | Solo Shift restringe al crear (`canvas::constrain`) | ver abajo |
-| Rotación con Shift (15°) | No implementada | Sin rotación en el modelo ni en la interfaz | ver abajo |
-| Voltear horizontal y vertical | No implementada | Solo un escalado negativo se normaliza (`scale_flip_normalizes_rect`); no hay orden de voltear | ver abajo |
+| Guías | No implementada | No hay modelo ni dibujo de guías | en curso (tanda 3) |
+| Reglas | No implementada | — | en curso (tanda 3) |
+| Rejilla | No implementada | — | en curso (tanda 3) |
+| Ajuste (snap) al mover y escalar | No implementada | Solo Shift restringe al crear (`canvas::constrain`) | en curso (tanda 3) |
+| Rotación con Shift (15°) | No implementada | Sin rotación en el modelo ni en la interfaz | en curso (tanda 3) |
+| Voltear horizontal y vertical | No implementada | Solo un escalado negativo se normaliza (`scale_flip_normalizes_rect`); no hay orden de voltear | Parcial (85afbd1): `ops::flip`, `flip_*`; devuelto por el Supervisor porque voltea formas ocultas (corrección en curso) |
 | Bloquear y ocultar | Implementada | `ops::set_visible/set_locked`; `layers_toggle_visibility_and_lock_with_undo` | Implementada (sin cambios) |
-| Búsqueda de capas por nombre | No implementada | El panel Capas no tiene filtro | ver abajo |
+| Búsqueda de capas por nombre | No implementada | El panel Capas no tiene filtro | **Implementada** (fbf9cee): filtro en `panels.rs`; `layer_search_*`, `shortcuts_ignored_while_search_field_has_focus` |
 
 ## F2. Edición vectorial
 
