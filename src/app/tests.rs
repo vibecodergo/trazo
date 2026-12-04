@@ -624,3 +624,126 @@ fn properties_drag_is_one_history_entry() {
     h.key(egui::Key::Z, Modifiers::COMMAND);
     assert_eq!(h.app.doc.get(a).unwrap().bounds().min.x, 10.0);
 }
+
+// ------------------------------------------------------------ rendimiento
+
+#[test]
+fn pan_and_wheel_defer_rasterization() {
+    let (d, _) = one_rect();
+    let mut h = Harness::new(d);
+    h.frames(2);
+    let n0 = h.app.canvas.render_count;
+    // Paneo con el botón central: ningún re-rasterizado hasta soltar.
+    let a = Pos2::new(500.0, 400.0);
+    let mid = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Middle,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    h.move_to(a);
+    h.frame(vec![mid(a, true)]);
+    for i in 1..=6 {
+        h.move_to(a + egui::vec2(10.0 * i as f32, 5.0 * i as f32));
+    }
+    assert_eq!(
+        h.app.canvas.render_count, n0,
+        "sin rasterizar durante el paneo"
+    );
+    h.frame(vec![mid(a + egui::vec2(60.0, 30.0), false)]);
+    h.frames(2);
+    assert_eq!(
+        h.app.canvas.render_count,
+        n0 + 1,
+        "se rasteriza una vez al soltar"
+    );
+
+    // Zoom con rueda: diferido hasta que pasan ~120 ms sin rueda.
+    let n1 = h.app.canvas.render_count;
+    for _ in 0..3 {
+        h.frame(vec![Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, 40.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+    assert_eq!(
+        h.app.canvas.render_count, n1,
+        "sin rasterizar mientras gira la rueda"
+    );
+    h.frames(20);
+    assert_eq!(h.app.canvas.render_count, n1 + 1);
+}
+
+#[test]
+fn move_uses_layer_cache_and_matches_full_render() {
+    let mut d = Document::new();
+    for i in 0..5 {
+        d.add(
+            ShapeKind::Rect {
+                rect: Rect::from_xywh(50.0 + i as f32 * 40.0, 100.0, 60.0, 60.0),
+            },
+            Style::default(),
+        );
+    }
+    let target = d.shapes[2].id;
+    let mut h = Harness::new(d);
+    h.click_world(Vec2::new(135.0, 150.0)); // rect índice 2 (encima del 1)
+    assert_eq!(h.app.selection, vec![target]);
+    let (pa, pb) = (
+        h.screen(Vec2::new(135.0, 150.0)),
+        h.screen(Vec2::new(135.0, 300.0)),
+    );
+    h.button(pa, true);
+    for i in 1..=4 {
+        h.move_to(pa + (pb - pa) * (i as f32 / 4.0));
+    }
+    let cache = h
+        .app
+        .canvas
+        .layer_cache
+        .as_ref()
+        .expect("caché de capas durante el gesto");
+    assert_eq!(cache.split, 2);
+    // El pixmap compuesto es idéntico al render completo.
+    let key = h.app.canvas.key.clone().unwrap();
+    let cam = Camera {
+        offset: Vec2::new(key.offset.0, key.offset.1),
+        zoom: key.zoom,
+    };
+    let full = crate::render::render_document(&h.app.doc, &cam, key.size.0, key.size.1, true);
+    let composed = canvas::rasterize_for_test(&mut h.app, &cam, &key);
+    assert!(composed.data() == full.data());
+    h.button(pb, false);
+    h.frames(1);
+    assert_eq!(h.app.history.undo.len(), 1);
+}
+
+#[test]
+fn resize_ignores_hidden_selected_shapes() {
+    let (mut d, a) = one_rect();
+    let hidden = d.add(
+        ShapeKind::Rect {
+            rect: Rect::from_xywh(500.0, 400.0, 50.0, 50.0),
+        },
+        Style::default(),
+    );
+    d.get_mut(hidden).unwrap().visible = false;
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a, hidden];
+    h.frames(1);
+    h.drag_world(Vec2::new(300.0, 200.0), Vec2::new(400.0, 250.0));
+    assert_eq!(
+        h.app.doc.get(hidden).unwrap().bounds(),
+        Rect::from_xywh(500.0, 400.0, 50.0, 50.0)
+    );
+    assert!(h.app.doc.get(a).unwrap().bounds().max.x > 390.0);
+    h.drag_world(Vec2::new(150.0, 150.0), Vec2::new(170.0, 150.0));
+    assert_eq!(
+        h.app.doc.get(hidden).unwrap().bounds(),
+        Rect::from_xywh(500.0, 400.0, 50.0, 50.0),
+        "mover tampoco la toca"
+    );
+}

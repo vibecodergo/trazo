@@ -20,11 +20,11 @@ const MIN_DRAG_PX: f32 = 2.0;
 const CLOSE_PATH_PX: f32 = 7.0;
 
 #[derive(Debug, Clone, PartialEq)]
-struct RenderKey {
-    generation: u64,
-    offset: (f32, f32),
-    zoom: f32,
-    size: (u32, u32),
+pub(super) struct RenderKey {
+    pub(super) generation: u64,
+    pub(super) offset: (f32, f32),
+    pub(super) zoom: f32,
+    pub(super) size: (u32, u32),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -62,14 +62,33 @@ pub struct PenState {
 #[derive(Default)]
 pub struct CanvasState {
     texture: Option<TextureHandle>,
-    key: Option<RenderKey>,
+    pub(super) key: Option<RenderKey>,
     gesture: Gesture,
     pub pen: Option<PenState>,
     /// Número de veces que se ha rasterizado el documento (diagnóstico).
     pub render_count: u64,
     /// Esquina superior izquierda del lienzo en pantalla (último frame).
     pub origin: Pos2,
+    /// Instante (tiempo de egui) del último zoom con rueda.
+    last_wheel: f64,
+    /// Contador de gestos de mover/escalar (invalida la caché de capas).
+    gesture_serial: u64,
+    pub(super) layer_cache: Option<LayerCache>,
 }
+
+/// Formas por debajo de la selección ya rasterizadas, válidas durante un gesto
+/// de mover/escalar con la cámara quieta.
+pub(super) struct LayerCache {
+    serial: u64,
+    offset: (f32, f32),
+    zoom: f32,
+    size: (u32, u32),
+    pub(super) split: usize,
+    pixmap: tiny_skia::Pixmap,
+}
+
+/// Tiempo sin rueda tras el que se re-rasteriza a la nueva escala.
+const WHEEL_SETTLE_S: f64 = 0.12;
 
 impl CanvasState {
     pub fn cancel_gesture(&mut self) {
@@ -153,15 +172,19 @@ fn handle_cursor(h: Handle) -> CursorIcon {
     }
 }
 
-/// Bbox de la parte editable de la selección (visible y no bloqueada).
-fn editable_bounds(app: &TrazoApp) -> Option<Rect> {
-    let ids: Vec<u64> = app
-        .selection
+/// Ids de la parte editable de la selección (visible y no bloqueada): lo único
+/// que mueven y escalan los gestos del lienzo.
+fn editable_ids(app: &TrazoApp) -> Vec<u64> {
+    app.selection
         .iter()
         .copied()
         .filter(|id| app.doc.get(*id).is_some_and(|s| s.visible && !s.locked))
-        .collect();
-    ops::selection_bounds(&app.doc, &ids)
+        .collect()
+}
+
+/// Bbox de la parte editable de la selección.
+fn editable_bounds(app: &TrazoApp) -> Option<Rect> {
+    ops::selection_bounds(&app.doc, &editable_ids(app))
 }
 
 fn screen_handle_hit(view: &View, bounds: &Rect, p: Pos2) -> Option<Handle> {
@@ -204,6 +227,7 @@ pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
         if (factor - 1.0).abs() > 1e-4 {
             app.camera
                 .zoom_at(Vec2::new(h.x - rect.min.x, h.y - rect.min.y), factor);
+            app.canvas.last_wheel = ui.input(|i| i.time);
         }
     }
     if resp.dragged_by(PointerButton::Middle) {
@@ -252,12 +276,31 @@ pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
         zoom: app.camera.zoom,
         size: (w_px, h_px),
     };
-    if app.canvas.key.as_ref() != Some(&key) || app.canvas.texture.is_none() {
+    let now = ui.input(|i| i.time);
+    let wheel_age = now - app.canvas.last_wheel;
+    let navigating = matches!(app.canvas.gesture, Gesture::Pan)
+        || resp.dragged_by(PointerButton::Middle)
+        || wheel_age < WHEEL_SETTLE_S;
+    // Durante el paneo y el zoom con rueda solo cambia la cámara: se reutiliza la
+    // textura anterior transformada y se re-rasteriza al terminar.
+    let only_camera_changed = app
+        .canvas
+        .key
+        .as_ref()
+        .is_some_and(|k| k.generation == key.generation && k.size == key.size && *k != key);
+    let defer = navigating && only_camera_changed && app.canvas.texture.is_some();
+    if defer {
+        if wheel_age < WHEEL_SETTLE_S {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                WHEEL_SETTLE_S - wheel_age + 0.01,
+            ));
+        }
+    } else if app.canvas.key.as_ref() != Some(&key) || app.canvas.texture.is_none() {
         let cam_px = Camera {
             offset: app.camera.offset * ppp,
             zoom: app.camera.zoom * ppp,
         };
-        let pm = render::render_document(&app.doc, &cam_px, w_px, h_px, true);
+        let pm = rasterize(app, &cam_px, &key);
         let image = egui::ColorImage::from_rgba_premultiplied(
             [pm.width() as usize, pm.height() as usize],
             pm.data(),
@@ -277,9 +320,14 @@ pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0, theme::CANVAS_BG);
     let board = view.rect_to_screen(&app.doc.artboard());
-    if let Some(tex) = &app.canvas.texture {
-        let size = tex.resolution_vec2() / ppp;
-        let img_rect = egui::Rect::from_min_size(rect.min, size);
+    if let (Some(tex), Some(k)) = (&app.canvas.texture, &app.canvas.key) {
+        // Transformación de la cámara con la que se rasterizó a la actual (identidad
+        // salvo durante el paneo o el zoom diferidos).
+        let s = app.camera.zoom / k.zoom;
+        let o0 = egui::vec2(k.offset.0, k.offset.1);
+        let o1 = egui::vec2(app.camera.offset.x, app.camera.offset.y);
+        let size = tex.resolution_vec2() / ppp * s;
+        let img_rect = egui::Rect::from_min_size(rect.min + o1 - o0 * s, size);
         painter.image(
             tex.id(),
             img_rect,
@@ -318,6 +366,61 @@ pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
         };
         ctx.set_cursor_icon(icon);
     }
+}
+
+/// Rasteriza el documento. Durante mover/escalar reutiliza un pixmap con las
+/// formas que quedan por debajo de la selección y solo dibuja encima el resto.
+fn rasterize(app: &mut TrazoApp, cam_px: &Camera, key: &RenderKey) -> tiny_skia::Pixmap {
+    let (w, h) = key.size;
+    let in_edit_gesture = matches!(
+        app.canvas.gesture,
+        Gesture::Move { .. } | Gesture::Resize { .. }
+    );
+    if !in_edit_gesture {
+        app.canvas.layer_cache = None;
+        return render::render_document(&app.doc, cam_px, w, h, true);
+    }
+    let split = app
+        .selection
+        .iter()
+        .filter_map(|id| app.doc.index_of(*id))
+        .min()
+        .unwrap_or(app.doc.shapes.len());
+    let valid = app.canvas.layer_cache.as_ref().is_some_and(|c| {
+        c.serial == app.canvas.gesture_serial
+            && c.offset == key.offset
+            && c.zoom == key.zoom
+            && c.size == key.size
+            && c.split == split
+    });
+    if !valid {
+        app.canvas.layer_cache = Some(LayerCache {
+            serial: app.canvas.gesture_serial,
+            offset: key.offset,
+            zoom: key.zoom,
+            size: key.size,
+            split,
+            pixmap: render::render_layers(&app.doc, cam_px, w, h, true, 0..split),
+        });
+    }
+    let mut pm = app
+        .canvas
+        .layer_cache
+        .as_ref()
+        .expect("caché")
+        .pixmap
+        .clone();
+    render::draw_layers(&mut pm, &app.doc, cam_px, split..app.doc.shapes.len());
+    pm
+}
+
+#[cfg(test)]
+pub(super) fn rasterize_for_test(
+    app: &mut TrazoApp,
+    cam_px: &Camera,
+    key: &RenderKey,
+) -> tiny_skia::Pixmap {
+    rasterize(app, cam_px, key)
 }
 
 fn hover_cursor(app: &TrazoApp, view: &View, hover: Option<Pos2>) -> CursorIcon {
@@ -375,11 +478,11 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
         if let Some(b) = editable_bounds(app)
             && let Some(handle) = screen_handle_hit(view, &b, o)
         {
-            let orig = app
-                .selection
-                .iter()
-                .filter_map(|id| app.doc.get(*id).map(|s| (*id, s.kind.clone())))
+            let orig = editable_ids(app)
+                .into_iter()
+                .filter_map(|id| app.doc.get(id).map(|s| (id, s.kind.clone())))
                 .collect();
+            app.canvas.gesture_serial += 1;
             app.canvas.gesture = Gesture::Resize {
                 handle,
                 orig_bounds: b,
@@ -397,6 +500,7 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
                     }
                 }
                 app.canvas.gesture = Gesture::Move { last: wo };
+                app.canvas.gesture_serial += 1;
             }
             None => {
                 let base = if shift {
@@ -424,7 +528,7 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
         Gesture::Move { last } => {
             let d = wp - last;
             if d != Vec2::ZERO {
-                let ids = app.selection.clone();
+                let ids = editable_ids(app);
                 ops::translate(app.edit(), &ids, d);
             }
             Gesture::Move { last: wp }
