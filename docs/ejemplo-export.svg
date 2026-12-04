@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" width="800" height="600" viewBox="0 0 800 600">
+  <rect id="background" x="0" y="0" width="800" height="600" fill="#f4f1ea"/>
+  <rect id="shape-1" data-name="Rectángulo 1" x="70" y="70" width="300" height="190" fill="#2f4858" stroke="none"/>
+  <ellipse id="shape-2" data-name="Elipse 2" cx="560" cy="180" rx="120" ry="120" fill="#8fb573" stroke="#4d6b3c" stroke-width="3"/>
+  <ellipse id="shape-5" data-name="Elipse 2 copia" cx="570" cy="190" rx="120" ry="120" fill="#8fb573" stroke="#4d6b3c" stroke-width="3"/>
+  <line id="shape-3" data-name="Línea 3" x1="70" y1="340" x2="730" y2="340" fill="none" stroke="#2f4858" stroke-width="4"/>
+  <path id="shape-4" data-name="Ruta 4" d="M110 500 C130 440 240 400 330 410 C420 420 480 400 560 470 C640 540 700 420 700 420 C700 420 700 560 620 560 C500 560 400 580 300 540 C200 500 90 560 110 500 Z" fill="#e07a5f" fill-opacity="0.902" stroke="#2f4858" stroke-width="2"/>
+</svg>
