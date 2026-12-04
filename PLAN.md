@@ -43,3 +43,17 @@ tests/            pruebas de integración (serialización, undo, export, humo)
 - **Evaluador** (subagente): escribe/ejecuta pruebas y reporta fallos con evidencia.
 - **Supervisor** (subagente): revisa alcance, rendimiento y regresiones; aprueba o devuelve.
 - Coordinación (agente principal): reparte trabajo, integra, documenta.
+
+## Tanda 3: F1 completo (selección, organización y precisión)
+
+Auditoría previa en `AUDITORIA.md`; diseño en `docs/tanda3/diseno.md`; avance en
+`docs/tanda3/estado.md`.
+
+| # | Entregable | Prueba que lo demuestra |
+|---|------------|-------------------------|
+| 1 | Pegar en el mismo sitio (Ctrl+Shift+V) | app: dos pegados en el sitio = geometría idéntica, una entrada cada uno |
+| 2 | Voltear H/V (Shift+H, Shift+V) | ops: doble volteo = identidad, bloqueadas intactas; app: una entrada |
+| 3 | Búsqueda de capas por nombre | app: filtro por subcadena; atajos ignorados con el campo enfocado |
+| 4 | Rotación (tirador, Shift = 15°, girar 90°) | ops: 4×90° = identidad, bbox, conversión a ruta, bloqueadas; app: un gesto = una entrada |
+| 5 | Rejilla y ajuste al crear, mover y escalar | geom: ajuste puro; app: mover cae en múltiplos; PNG/SVG sin rejilla |
+| 6 | Reglas y guías (schema 3) | io: migración 2→3 con fixture; app: crear/mover/borrar guía deshacible; ajuste a guía |
