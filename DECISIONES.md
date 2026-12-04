@@ -260,7 +260,7 @@ Verificaciones de APIs en D13; diseño en `docs/tanda2/diseno.md` (sección B).
    mínimo y con unidades solapadas no era idempotente: A=[0,100], M=[5,6], B=[10,20]).
 4. Ambas devuelven si algo se movió. Los objetivos de `distribute` se calculan en `f64` y un
    desplazamiento solo cuenta si supera `1e-4 + 8·f32::EPSILON·M` (M = mayor coordenada
-   en valor absoluto de las unidades; ~1e-2 con coordenadas de 5000). Es una tolerancia
+   en valor absoluto de las unidades; ~5e-3 con coordenadas de 5000). Es una tolerancia
    relativa al redondeo de `f32`: sirve para que repetir la operación sobre su propio
    resultado no cree entradas espurias (prueba determinista con 200 casos a ~5000, anchos
    variados y 0), pero no garantiza posiciones exactas más allá de ese margen. Si no cambia nada no se crea
