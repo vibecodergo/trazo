@@ -19,12 +19,12 @@ La columna «Después» se rellena al cerrar cada función, con el commit y las 
 | Pegar en el mismo sitio | Parcial | Pegar usa la misma posición solo si está libre; si hay una copia idéntica desplaza +10. Falta una orden explícita que pegue siempre en la posición original | **Implementada** (959674f): `Action::PasteInPlace`, Ctrl+Mayús+V; `paste_in_place_*` |
 | Copiar como SVG | Implementada | `export_svg::selection_svg` + `ctx.copy_text`; portapapeles del sistema solo con la feature `portapapeles-sistema` (D15) | Implementada (sin cambios) |
 | Alinear y distribuir | Implementada | `ops::align/distribute`; `align_is_one_history_entry_and_undoes` y pruebas de `ops` | Implementada (sin cambios) |
-| Guías | No implementada | No hay modelo ni dibujo de guías | en curso (tanda 3) |
-| Reglas | No implementada | — | en curso (tanda 3) |
-| Rejilla | No implementada | — | en curso (tanda 3) |
-| Ajuste (snap) al mover y escalar | No implementada | Solo Shift restringe al crear (`canvas::constrain`) | en curso (tanda 3) |
-| Rotación con Shift (15°) | No implementada | Sin rotación en el modelo ni en la interfaz | en curso (tanda 3) |
-| Voltear horizontal y vertical | No implementada | Solo un escalado negativo se normaliza (`scale_flip_normalizes_rect`); no hay orden de voltear | Parcial (85afbd1): `ops::flip`, `flip_*`; devuelto por el Supervisor porque voltea formas ocultas (corrección en curso) |
+| Guías | No implementada | No hay modelo ni dibujo de guías | pendiente (tanda 3, puntos 5-6) |
+| Reglas | No implementada | — | pendiente (tanda 3, puntos 5-6) |
+| Rejilla | No implementada | — | pendiente (tanda 3, puntos 5-6) |
+| Ajuste (snap) al mover y escalar | No implementada | Solo Shift restringe al crear (`canvas::constrain`) | pendiente (tanda 3, puntos 5-6) |
+| Rotación con Shift (15°) | No implementada | Sin rotación en el modelo ni en la interfaz | **Implementada** (a59ea03): `ops::rotate`, `ops::rotation_angle`, `rotate_handle_*`, `rotate90_shortcuts_menu_actions_and_undo` |
+| Voltear horizontal y vertical | No implementada | Solo un escalado negativo se normaliza (`scale_flip_normalizes_rect`); no hay orden de voltear | **Implementada** (85afbd1, b52a8d1): `ops::flip`, `flip_*`, `flip_ignores_hidden_shapes_and_needs_a_visible_one` |
 | Bloquear y ocultar | Implementada | `ops::set_visible/set_locked`; `layers_toggle_visibility_and_lock_with_undo` | Implementada (sin cambios) |
 | Búsqueda de capas por nombre | No implementada | El panel Capas no tiene filtro | **Implementada** (fbf9cee): filtro en `panels.rs`; `layer_search_*`, `shortcuts_ignored_while_search_field_has_focus` |
 
