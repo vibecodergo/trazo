@@ -55,6 +55,7 @@ mod tests {
                 fill: Some(Color::rgb(255, 0, 0)),
                 stroke: None,
                 stroke_width: 0.0,
+                ..Style::default()
             },
         );
         d

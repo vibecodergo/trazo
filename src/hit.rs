@@ -202,6 +202,7 @@ mod tests {
             fill: Some(Color::BLACK),
             stroke: None,
             stroke_width: 0.0,
+            ..Style::default()
         }
     }
     fn stroked(w: f32) -> Style {
@@ -209,6 +210,7 @@ mod tests {
             fill: None,
             stroke: Some(Color::BLACK),
             stroke_width: w,
+            ..Style::default()
         }
     }
 

@@ -63,6 +63,7 @@ fn style(fill: Option<Color>, stroke: Option<Color>, w: f32) -> Style {
         fill,
         stroke,
         stroke_width: w,
+        ..Style::default()
     }
 }
 
@@ -301,6 +302,7 @@ fn script() -> VecDeque<Step> {
             fill: Some(Color::rgb(0x4a, 0x90, 0xd9)),
             stroke: Some(Color::rgb(0x1f, 0x2d, 0x3d)),
             stroke_width: 2.0,
+            ..Style::default()
         };
         vec![Step::Wait(0.4)]
     }));
@@ -679,6 +681,32 @@ fn script() -> VecDeque<Step> {
         let mut v = drag_hold(from, to);
         v.extend(shot("20-reglas-y-guias.png"));
         v.extend(release(to));
+        v
+    }));
+
+    // 21 Opciones de trazo: «Sol» con trazo discontinuo de extremos redondos,
+    // seleccionada, con el panel Propiedades mostrando patrón, extremo y unión.
+    q.push(act(|app| {
+        let mut d = document();
+        let sol = d
+            .shapes
+            .iter_mut()
+            .find(|s| s.name == "Sol")
+            .expect("Sol existe");
+        sol.style.stroke_width = 7.0;
+        sol.style.dash = [14.0, 11.0];
+        sol.style.cap = crate::model::Cap::Round;
+        load(app, d, true);
+        app.layers.filter.clear();
+        app.grid.rulers = false;
+        app.doc.guides.clear();
+        app.select_only(shape_id(app, "Sol"));
+        vec![Step::Wait(0.4)]
+    }));
+    q.push(act(|_| {
+        let mut v = click(Pos2::new(600.0, 786.0));
+        v.push(Step::Frames(3));
+        v.extend(shot("21-opciones-de-trazo.png"));
         v
     }));
     q.into()

@@ -1,6 +1,6 @@
 //! Exportación a SVG generado a mano (ver D4).
 
-use crate::model::{Color, Document, Shape, ShapeKind};
+use crate::model::{Cap, Color, Document, Join, Shape, ShapeKind};
 use std::fmt::Write;
 
 /// Escapa texto para atributos y contenido XML.
@@ -68,6 +68,26 @@ fn style_attrs(shape: &Shape) -> String {
     paint_attrs(&mut out, "stroke", stroke);
     if stroke.is_some() {
         let _ = write!(out, " stroke-width=\"{}\"", fmt_num(st.stroke_width));
+        // Solo se escriben cuando no son los valores por defecto de SVG
+        // (butt / miter / continuo), así el SVG de documentos antiguos no cambia.
+        if let Some([on, off]) = st.dash_pattern() {
+            let _ = write!(
+                out,
+                " stroke-dasharray=\"{} {}\"",
+                fmt_num(on),
+                fmt_num(off)
+            );
+        }
+        match st.cap {
+            Cap::Butt => {}
+            Cap::Round => out.push_str(" stroke-linecap=\"round\""),
+            Cap::Square => out.push_str(" stroke-linecap=\"square\""),
+        }
+        match st.join {
+            Join::Miter => {}
+            Join::Round => out.push_str(" stroke-linejoin=\"round\""),
+            Join::Bevel => out.push_str(" stroke-linejoin=\"bevel\""),
+        }
     }
     out
 }
@@ -245,6 +265,61 @@ mod tests {
         );
     }
 
+    fn svg_of(style: Style) -> String {
+        let mut d = Document::new();
+        d.add(
+            ShapeKind::Rect {
+                rect: Rect::from_xywh(0.0, 0.0, 10.0, 10.0),
+            },
+            style,
+        );
+        to_svg(&d)
+    }
+
+    #[test]
+    fn stroke_options_become_svg_attributes() {
+        let base = Style {
+            fill: None,
+            stroke: Some(Color::BLACK),
+            stroke_width: 3.0,
+            ..Style::default()
+        };
+        // Por defecto no se escribe nada nuevo: el SVG de documentos antiguos no cambia.
+        let plain = svg_of(base);
+        assert!(!plain.contains("stroke-dasharray"));
+        assert!(!plain.contains("stroke-linecap"));
+        assert!(!plain.contains("stroke-linejoin"));
+        let s = svg_of(Style {
+            cap: Cap::Round,
+            join: Join::Bevel,
+            dash: [6.0, 2.5],
+            ..base
+        });
+        assert!(s.contains(" stroke-width=\"3\" stroke-dasharray=\"6 2.5\" stroke-linecap=\"round\" stroke-linejoin=\"bevel\""));
+        let s = svg_of(Style {
+            cap: Cap::Square,
+            join: Join::Round,
+            ..base
+        });
+        assert!(s.contains("stroke-linecap=\"square\"") && s.contains("stroke-linejoin=\"round\""));
+        assert!(!s.contains("stroke-dasharray"));
+        // Punteado de puntos: raya de longitud 0 con extremo redondo.
+        let s = svg_of(Style {
+            cap: Cap::Round,
+            dash: [0.0, 6.0],
+            ..base
+        });
+        assert!(s.contains("stroke-dasharray=\"0 6\""));
+        // Sin trazo (o grosor 0) no se escribe ninguna opción de trazo.
+        let s = svg_of(Style {
+            stroke: None,
+            cap: Cap::Round,
+            dash: [1.0, 1.0],
+            ..base
+        });
+        assert!(!s.contains("stroke-"));
+    }
+
     #[test]
     fn svg_contains_elements() {
         let mut d = Document::new();
@@ -257,6 +332,7 @@ mod tests {
                 fill: Some(Color::rgba(255, 0, 0, 128)),
                 stroke: None,
                 stroke_width: 0.0,
+                ..Style::default()
             },
         );
         d.get_mut(r).unwrap().name = "<Mi \"rect\"> & 'co'".into();
@@ -268,6 +344,7 @@ mod tests {
                 fill: None,
                 stroke: Some(Color::BLACK),
                 stroke_width: 2.5,
+                ..Style::default()
             },
         );
         d.add(
@@ -279,6 +356,7 @@ mod tests {
                 fill: Some(Color::WHITE),
                 stroke: Some(Color::rgba(0, 0, 255, 51)),
                 stroke_width: 1.0,
+                ..Style::default()
             },
         );
         d.add(
@@ -367,6 +445,7 @@ mod tests {
                 fill: Some(Color::BLACK),
                 stroke: Some(Color::WHITE),
                 stroke_width: 4.0,
+                ..Style::default()
             },
         );
         let b = d.add(

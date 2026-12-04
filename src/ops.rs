@@ -924,6 +924,7 @@ mod tests {
             }),
             stroke: None,
             stroke_width: 0.0,
+            ..Style::default()
         };
         let r = d.add(
             ShapeKind::Rect {
@@ -1626,5 +1627,28 @@ mod tests {
                 assert!(!align(&mut d, &ids, how), "caso {case} {how:?}");
             }
         }
+    }
+
+    #[test]
+    fn geometric_ops_keep_stroke_options_unscaled() {
+        use crate::model::{Cap, Join};
+        let mut d = Document::new();
+        let style = Style {
+            stroke_width: 3.0,
+            cap: Cap::Round,
+            join: Join::Bevel,
+            dash: [6.0, 2.0],
+            ..Style::default()
+        };
+        let id = d.add(
+            ShapeKind::Rect {
+                rect: Rect::from_xywh(0.0, 0.0, 10.0, 10.0),
+            },
+            style,
+        );
+        let old = Rect::from_xywh(0.0, 0.0, 10.0, 10.0);
+        scale_to_bounds(&mut d, &[id], old, Rect::from_xywh(0.0, 0.0, 40.0, 20.0));
+        rotate(&mut d, &[id], Vec2::ZERO, 0.5);
+        assert_eq!(d.get(id).unwrap().style, style);
     }
 }

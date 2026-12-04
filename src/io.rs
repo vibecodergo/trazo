@@ -7,7 +7,7 @@ use std::fmt;
 use std::path::Path;
 
 /// Versión del esquema que escribe y entiende esta versión de Trazo.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 pub const APP_NAME: &str = "trazo";
 /// Mayor id de forma admitido al cargar (2^53: entero exacto también en f64/JS).
 pub const MAX_ID: u64 = 1 << 53;
@@ -117,6 +117,9 @@ fn migrate(mut doc: Document, from: u32) -> Document {
     if from < 3 {
         doc.guides.clear();
     }
+    // 3 -> 4: se añadieron `cap`, `join` y `dash` al estilo. Un archivo v3 no los
+    // tiene: `#[serde(default)]` los deja en extremo plano, inglete y continuo, que
+    // es como se dibujaba; no hay nada que convertir.
     doc
 }
 
@@ -124,7 +127,7 @@ fn migrate(mut doc: Document, from: u32) -> Document {
 /// todos los ids (de formas y de grupos); normaliza rectángulos invertidos y
 /// disuelve los grupos de una sola forma. Errores: ids duplicados o 0, id de grupo
 /// 0 o mayor que `MAX_ID` (las guías no finitas se descartan),
-/// grosor de trazo no finito o negativo, coordenadas no finitas, tamaño de mesa
+/// grosor de trazo o patrón de discontinuo no finitos o negativos, coordenadas no finitas, tamaño de mesa
 /// no positivo.
 pub fn validate_and_repair(doc: &mut Document) -> Result<(), IoError> {
     let bad = |m: String| Err(IoError::InvalidDocument(m));
@@ -164,6 +167,12 @@ pub fn validate_and_repair(doc: &mut Document) -> Result<(), IoError> {
             return bad(format!(
                 "grosor de trazo inválido ({w}) en la forma {}",
                 s.id
+            ));
+        }
+        if s.style.dash.iter().any(|v| !v.is_finite() || *v < 0.0) {
+            return bad(format!(
+                "patrón de discontinuo inválido ({:?}) en la forma {}",
+                s.style.dash, s.id
             ));
         }
         if !s.kind.all_points().iter().all(|p| p.is_finite()) {
@@ -230,6 +239,7 @@ mod tests {
                 fill: Some(Color::rgba(255, 0, 0, 128)),
                 stroke: None,
                 stroke_width: 0.0,
+                ..Style::default()
             },
         );
         d.add(
@@ -267,7 +277,7 @@ mod tests {
     fn roundtrip() {
         let d = sample();
         let json = to_json(&d);
-        assert!(json.contains("\"schema_version\": 3"));
+        assert!(json.contains("\"schema_version\": 4"));
         assert!(json.contains("\"app\": \"trazo\""));
         assert_eq!(from_json(&json).unwrap(), d);
     }
@@ -311,11 +321,11 @@ mod tests {
         assert_eq!(
             e,
             IoError::UnsupportedVersion {
-                found: 4,
-                supported: 3
+                found: 5,
+                supported: 4
             }
         );
-        assert!(e.to_string().contains("schema_version 4"));
+        assert!(e.to_string().contains("schema_version 5"));
     }
 
     #[test]

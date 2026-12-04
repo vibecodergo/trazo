@@ -82,7 +82,7 @@ fn line_never_filled() {
         Style {
             fill: Some(K),
             stroke: Some(K),
-            stroke_width: 2.0,
+            stroke_width: 2.0, ..Style::default()
         },
     );
     assert_eq!(hit_test(&d, Vec2::new(50.0, 50.0), 0.5), Some(id));

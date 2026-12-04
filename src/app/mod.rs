@@ -1243,6 +1243,7 @@ pub fn demo_document() -> Document {
             fill: Some(ink),
             stroke: None,
             stroke_width: 0.0,
+            ..Style::default()
         },
     );
     d.add(
@@ -1253,6 +1254,7 @@ pub fn demo_document() -> Document {
             fill: Some(Color::rgb(0x8f, 0xb5, 0x73)),
             stroke: Some(Color::rgb(0x4d, 0x6b, 0x3c)),
             stroke_width: 3.0,
+            ..Style::default()
         },
     );
     d.add(
@@ -1264,6 +1266,7 @@ pub fn demo_document() -> Document {
             fill: None,
             stroke: Some(ink),
             stroke_width: 4.0,
+            ..Style::default()
         },
     );
     let nodes = vec![
@@ -1303,6 +1306,7 @@ pub fn demo_document() -> Document {
             fill: Some(Color::rgba(0xe0, 0x7a, 0x5f, 0xe6)),
             stroke: Some(ink),
             stroke_width: 2.0,
+            ..Style::default()
         },
     );
     d

@@ -65,12 +65,58 @@ impl<'de> Deserialize<'de> for Color {
     }
 }
 
-/// Estilo de una forma. `stroke_width` está en unidades de mundo.
+/// Extremo del trazo (en líneas y rutas abiertas; también en cada raya de un
+/// discontinuo).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cap {
+    /// Sin extensión.
+    #[default]
+    Butt,
+    Round,
+    Square,
+}
+
+/// Unión de los segmentos del trazo.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Join {
+    /// Punta de inglete hasta el límite 4; después, bisel.
+    #[default]
+    Miter,
+    Round,
+    Bevel,
+}
+
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
+/// Estilo de una forma. `stroke_width` y `dash` están en unidades de mundo.
+/// Los campos de trazo añadidos en el esquema 4 (`cap`, `join`, `dash`) valen por
+/// defecto lo que Trazo hacía antes (extremo plano, unión de inglete, continuo).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Style {
     pub fill: Option<Color>,
     pub stroke: Option<Color>,
     pub stroke_width: f32,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub cap: Cap,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub join: Join,
+    /// Discontinuo: `[raya, hueco]` en unidades de mundo. `[0, 0]` (o cualquier par
+    /// sin longitud total positiva) es trazo continuo.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub dash: [f32; 2],
+}
+
+impl Style {
+    /// Patrón de discontinuo efectivo: `None` si el trazo es continuo.
+    pub fn dash_pattern(&self) -> Option<[f32; 2]> {
+        let [on, off] = self.dash;
+        (on.is_finite() && off.is_finite() && on >= 0.0 && off >= 0.0 && on + off > 0.0)
+            .then_some([on, off])
+    }
 }
 
 impl Default for Style {
@@ -79,6 +125,9 @@ impl Default for Style {
             fill: Some(Color::rgb(0x4a, 0x90, 0xd9)),
             stroke: Some(Color::rgb(0x1f, 0x2d, 0x3d)),
             stroke_width: 2.0,
+            cap: Cap::Butt,
+            join: Join::Miter,
+            dash: [0.0, 0.0],
         }
     }
 }
@@ -427,6 +476,7 @@ mod tests {
             fill: None,
             stroke: Some(Color::BLACK),
             stroke_width: 4.0,
+            ..Style::default()
         };
         let mut d = Document::new();
         let l = d.add(
@@ -476,6 +526,7 @@ mod tests {
                 fill: Some(Color::BLACK),
                 stroke: None,
                 stroke_width: 10.0,
+                ..Style::default()
             },
         );
         let sh = d.get(r).unwrap();

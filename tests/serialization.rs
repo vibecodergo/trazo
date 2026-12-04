@@ -52,7 +52,7 @@ fn roundtrip_through_file_and_awkward_floats() {
     let mut d = sample_doc();
     d.add(
         ShapeKind::Rect { rect: Rect::from_xywh(0.1, 1.0 / 3.0, 1e-7, 123456.79) },
-        Style { fill: None, stroke: None, stroke_width: 0.0 },
+        Style { fill: None, stroke: None, stroke_width: 0.0 , ..Style::default()},
     );
     d.add(
         ShapeKind::Line { a: Vec2::new(-0.0, f32::MIN_POSITIVE), b: Vec2::new(3.4e38, -3.4e38) },
@@ -84,6 +84,7 @@ fn schema_version_missing_future_zero_non_integer() {
     assert!(from_json(&with_version(serde_json::json!(SCHEMA_VERSION))).is_ok());
     assert!(from_json(&with_version(serde_json::json!(1))).is_ok());
     assert!(from_json(&with_version(serde_json::json!(2))).is_ok());
+    assert!(from_json(&with_version(serde_json::json!(3))).is_ok());
 }
 
 #[test]
@@ -290,6 +291,48 @@ fn v2_fixture_opens_and_migrates_without_guides() {
     assert_eq!(j["schema_version"], SCHEMA_VERSION);
     assert!(!json.contains("guides"), "sin guías no se escribe el campo");
     assert_eq!(from_json(&json).unwrap(), d);
+}
+
+#[test]
+fn v3_fixture_opens_with_guides_and_default_stroke_options() {
+    use trazo::{Cap, Join};
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ejemplo-v3.trazo.json");
+    let raw: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(raw["schema_version"], 3, "el fixture es de la versión 3");
+    let d = load(path).expect("un archivo v3 debe abrirse");
+    assert_eq!(d.guides.len(), 2, "las guías de la v3 se conservan");
+    for s in &d.shapes {
+        assert_eq!(s.style.cap, Cap::Butt);
+        assert_eq!(s.style.join, Join::Miter);
+        assert_eq!(s.style.dash, [0.0, 0.0]);
+    }
+    let json = to_json(&d);
+    assert!(!json.contains("\"cap\"") && !json.contains("\"dash\""), "los valores por defecto no se escriben");
+    let j: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(j["schema_version"], SCHEMA_VERSION);
+    assert_eq!(from_json(&json).unwrap(), d);
+}
+
+#[test]
+fn stroke_options_roundtrip_and_invalid_dash_is_rejected() {
+    use trazo::{Cap, Join};
+    let mut d = sample_doc();
+    d.shapes[0].style.cap = Cap::Round;
+    d.shapes[0].style.join = Join::Bevel;
+    d.shapes[0].style.dash = [6.0, 3.5];
+    let json = to_json(&d);
+    assert!(json.contains("\"round\"") && json.contains("\"bevel\""));
+    assert_eq!(from_json(&json).unwrap(), d);
+    // Un patrón negativo se rechaza al cargar; NaN/inf no existen en JSON, pero la
+    // validación también los rechaza si llegan por otra vía.
+    let mut v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    v["document"]["shapes"][0]["style"]["dash"] = serde_json::json!([-1.0, 2.0]);
+    assert!(matches!(from_json(&v.to_string()), Err(IoError::InvalidDocument(_))));
+    for bad in [[f32::NAN, 2.0], [2.0, f32::INFINITY], [-1.0, 2.0]] {
+        let mut b = d.clone();
+        b.shapes[0].style.dash = bad;
+        assert!(matches!(trazo::io::validate_and_repair(&mut b), Err(IoError::InvalidDocument(_))));
+    }
 }
 
 #[test]

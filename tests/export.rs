@@ -181,7 +181,7 @@ fn png_stroke_only_and_line() {
     d.width = 50.0;
     d.height = 50.0;
     d.add(ShapeKind::Rect { rect: Rect::from_xywh(10.0, 10.0, 30.0, 30.0) }, stroke_only(Color::rgb(255, 0, 0), 4.0));
-    d.add(ShapeKind::Line { a: Vec2::new(0.0, 45.0), b: Vec2::new(50.0, 45.0) }, Style { fill: Some(Color::BLACK), stroke: Some(Color::rgb(0, 0, 255)), stroke_width: 2.0 });
+    d.add(ShapeKind::Line { a: Vec2::new(0.0, 45.0), b: Vec2::new(50.0, 45.0) }, Style { fill: Some(Color::BLACK), stroke: Some(Color::rgb(0, 0, 255)), stroke_width: 2.0 , ..Style::default()});
     let pm = Pixmap::decode_png(&png_bytes(&d, 1.0).unwrap()).unwrap();
     assert_eq!(px(&pm, 25, 25), (255, 255, 255, 255), "interior hueco");
     assert_eq!(px(&pm, 25, 10), (255, 0, 0, 255), "trazo");
@@ -211,4 +211,94 @@ fn svg_and_png_agree_on_sample_doc() {
     check_well_formed(&svg).unwrap();
     let pm = Pixmap::decode_png(&png_bytes(&d, 1.5).unwrap()).unwrap();
     assert_eq!((pm.width(), pm.height()), (480, 360));
+}
+
+/// FNV-1a de 64 bits (basta para detectar cambios de render byte a byte).
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    for b in bytes {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// El render de los documentos existentes no cambia ni un byte al añadir opciones
+/// de trazo (valores por defecto = comportamiento anterior). Hashes calculados con
+/// la versión anterior a las opciones de trazo.
+#[test]
+fn existing_documents_render_byte_identical() {
+    let golden = [
+        ("ejemplos/demo.trazo.json", 1.0f32, 0x5b6caaa1dd74c74du64, 16249usize),
+        ("ejemplos/demo.trazo.json", 2.0, 0x4885fcba50f4c488, 38213),
+        ("tests/fixtures/ejemplo.trazo.json", 1.0, 0x91adf62c736adf68, 10345),
+        ("tests/fixtures/ejemplo.trazo.json", 2.0, 0x9450f50db119b954, 18446),
+        ("tests/fixtures/ejemplo-v1.trazo.json", 1.0, 0x91adf62c736adf68, 10345),
+        ("tests/fixtures/ejemplo-v2.trazo.json", 2.0, 0x9450f50db119b954, 18446),
+    ];
+    for (f, scale, hash, len) in golden {
+        let path = format!("{}/{}", env!("CARGO_MANIFEST_DIR"), f);
+        let d = trazo::io::load(&path).unwrap();
+        let png = trazo::export_png::png_bytes(&d, scale).unwrap();
+        assert_eq!((fnv1a(&png), png.len()), (hash, len), "{f} a escala {scale}");
+    }
+}
+
+#[test]
+fn svg_with_stroke_options_is_well_formed_and_png_differs() {
+    use trazo::{Cap, Join};
+    let mut d = Document::new();
+    d.width = 100.0;
+    d.height = 60.0;
+    let style = Style {
+        fill: None,
+        stroke: Some(Color::BLACK),
+        stroke_width: 6.0,
+        cap: Cap::Round,
+        join: Join::Round,
+        dash: [8.0, 5.0],
+    };
+    d.add(ShapeKind::Rect { rect: Rect::from_xywh(10.0, 10.0, 80.0, 40.0) }, style);
+    let svg = to_svg(&d);
+    check_well_formed(&svg).unwrap();
+    assert!(svg.contains("stroke-dasharray=\"8 5\"") && svg.contains("stroke-linecap=\"round\"") && svg.contains("stroke-linejoin=\"round\""));
+    // Un documento con opciones de trazo se rasteriza distinto del mismo sin ellas.
+    let mut plain = d.clone();
+    plain.shapes[0].style = Style { cap: Cap::Butt, join: Join::Miter, dash: [0.0, 0.0], ..style };
+    assert_ne!(png_bytes(&d, 1.0).unwrap(), png_bytes(&plain, 1.0).unwrap());
+    // Y sobrevive a guardar/cargar.
+    let back = trazo::io::from_json(&trazo::io::to_json(&d)).unwrap();
+    assert_eq!(png_bytes(&back, 1.0).unwrap(), png_bytes(&d, 1.0).unwrap());
+}
+
+/// Medición (no es una prueba): `cargo test --release --test export -- --ignored --nocapture`.
+#[test]
+#[ignore = "medición de rendimiento; ejecutar a mano en release"]
+fn perf_dashed_vs_continuous_1000_shapes() {
+    use std::time::Instant;
+    use trazo::Cap;
+    let build = |dash: [f32; 2], cap: Cap| {
+        let mut d = Document::new();
+        d.width = 1600.0;
+        d.height = 1000.0;
+        for i in 0..1000 {
+            let (x, y) = ((i % 40) as f32 * 38.0, (i / 40) as f32 * 38.0);
+            d.add(
+                ShapeKind::Ellipse { rect: Rect::from_xywh(x, y, 34.0, 30.0) },
+                Style { fill: Some(Color::rgb(80, 140, 200)), stroke: Some(Color::BLACK), stroke_width: 2.0, cap, dash, ..Style::default() },
+            );
+        }
+        d
+    };
+    let time = |d: &Document| {
+        let t = Instant::now();
+        for _ in 0..5 {
+            let _ = trazo::render::render_artboard(d, 1.0);
+        }
+        t.elapsed().as_secs_f64() * 1000.0 / 5.0
+    };
+    let cont = time(&build([0.0, 0.0], Cap::Butt));
+    let dash = time(&build([6.0, 4.0], Cap::Butt));
+    let dots = time(&build([0.0, 4.0], Cap::Round));
+    println!("1000 elipses: continuo {cont:.1} ms, discontinuo {dash:.1} ms, punteado {dots:.1} ms");
 }

@@ -3,7 +3,9 @@
 use crate::geom::{Rect, Vec2};
 use crate::model::{Color, Document, Shape, ShapeKind};
 use crate::view::Camera;
-use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Stroke, Transform};
+use tiny_skia::{
+    FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, StrokeDash, Transform,
+};
 
 /// Lado máximo (en píxeles) de un pixmap generado; tamaños mayores se recortan.
 pub const MAX_DIM: u32 = 16384;
@@ -61,11 +63,32 @@ pub fn draw_shape(pixmap: &mut Pixmap, shape: &Shape, transform: Transform) {
         && style.stroke_width.is_finite()
         && style.stroke_width > 0.0
     {
-        let st = Stroke {
-            width: style.stroke_width,
-            ..Stroke::default()
-        };
+        let st = stroke_for(style);
         pixmap.stroke_path(&path, &paint(stroke), &st, transform, None);
+    }
+}
+
+/// Trazo de tiny-skia para un estilo: grosor, extremo, unión y discontinuo. Con
+/// los valores por defecto (extremo plano, inglete, continuo) es exactamente el
+/// `Stroke` que Trazo usaba antes de las opciones de trazo.
+fn stroke_for(style: &crate::model::Style) -> Stroke {
+    use crate::model::{Cap, Join};
+    Stroke {
+        width: style.stroke_width,
+        line_cap: match style.cap {
+            Cap::Butt => LineCap::Butt,
+            Cap::Round => LineCap::Round,
+            Cap::Square => LineCap::Square,
+        },
+        line_join: match style.join {
+            Join::Miter => LineJoin::Miter,
+            Join::Round => LineJoin::Round,
+            Join::Bevel => LineJoin::Bevel,
+        },
+        dash: style
+            .dash_pattern()
+            .and_then(|[on, off]| StrokeDash::new(vec![on, off], 0.0)),
+        ..Stroke::default()
     }
 }
 
@@ -202,6 +225,7 @@ mod tests {
             fill: Some(c),
             stroke: None,
             stroke_width: 0.0,
+            ..Style::default()
         }
     }
 
@@ -261,6 +285,129 @@ mod tests {
         assert_eq!(pm.pixel(75, 75).unwrap().alpha(), 0);
     }
 
+    fn line_doc(style: Style) -> Document {
+        let mut d = Document::new();
+        d.width = 100.0;
+        d.height = 40.0;
+        d.add(
+            ShapeKind::Line {
+                a: Vec2::new(20.0, 20.0),
+                b: Vec2::new(80.0, 20.0),
+            },
+            style,
+        );
+        d
+    }
+
+    fn stroked(width: f32) -> Style {
+        Style {
+            fill: None,
+            stroke: Some(Color::BLACK),
+            stroke_width: width,
+            ..Style::default()
+        }
+    }
+
+    fn painted(pm: &Pixmap, x: u32, y: u32) -> bool {
+        pm.pixel(x, y).unwrap().red() < 128
+    }
+
+    #[test]
+    fn dash_leaves_gaps_and_continuous_does_not() {
+        let cont = render_artboard(&line_doc(stroked(4.0)), 1.0);
+        assert!(painted(&cont, 25, 20) && painted(&cont, 35, 20));
+        let st = Style {
+            dash: [10.0, 10.0],
+            ..stroked(4.0)
+        };
+        let pm = render_artboard(&line_doc(st), 1.0);
+        // Rayas en 20..30, 40..50, 60..70; huecos en 30..40, 50..60.
+        assert!(painted(&pm, 25, 20) && painted(&pm, 45, 20) && painted(&pm, 65, 20));
+        assert!(!painted(&pm, 35, 20) && !painted(&pm, 55, 20));
+    }
+
+    #[test]
+    fn dash_with_zero_total_is_continuous() {
+        let st = Style {
+            dash: [0.0, 0.0],
+            ..stroked(4.0)
+        };
+        assert_eq!(st.dash_pattern(), None);
+        let a = render_artboard(&line_doc(st), 1.0);
+        let b = render_artboard(&line_doc(stroked(4.0)), 1.0);
+        assert_eq!(a.data(), b.data());
+        // Un patrón no válido (que no debería llegar aquí) no hace entrar en pánico.
+        for bad in [[-1.0, 2.0], [f32::NAN, 1.0], [f32::INFINITY, 1.0]] {
+            let st = Style {
+                dash: bad,
+                ..stroked(4.0)
+            };
+            assert_eq!(st.dash_pattern(), None);
+            let _ = render_artboard(&line_doc(st), 1.0);
+        }
+    }
+
+    #[test]
+    fn round_cap_with_zero_dash_draws_dots() {
+        let st = Style {
+            cap: crate::model::Cap::Round,
+            dash: [0.0, 20.0],
+            ..stroked(6.0)
+        };
+        let pm = render_artboard(&line_doc(st), 1.0);
+        // Puntos en x = 20, 40, 60, 80 (radio 3).
+        for x in [20, 40, 60] {
+            assert!(painted(&pm, x, 20), "falta el punto en x={x}");
+        }
+        assert!(!painted(&pm, 30, 20) && !painted(&pm, 50, 20));
+    }
+
+    #[test]
+    fn caps_extend_the_line_differently() {
+        use crate::model::Cap;
+        let at = |cap| {
+            render_artboard(
+                &line_doc(Style {
+                    cap,
+                    ..stroked(10.0)
+                }),
+                1.0,
+            )
+        };
+        let (butt, round, square) = (at(Cap::Butt), at(Cap::Round), at(Cap::Square));
+        // Justo antes del extremo (x = 20): solo plano lo deja vacío.
+        assert!(!painted(&butt, 17, 20));
+        assert!(painted(&round, 17, 20) && painted(&square, 17, 20));
+        // La esquina del cuadrado solo la cubre el extremo cuadrado.
+        assert!(painted(&square, 15, 15));
+        assert!(!painted(&round, 15, 15) && !painted(&butt, 15, 15));
+    }
+
+    #[test]
+    fn joins_shape_the_outer_corner() {
+        use crate::model::Join;
+        let at = |join| {
+            let mut d = Document::new();
+            d.width = 100.0;
+            d.height = 100.0;
+            d.add(
+                ShapeKind::Rect {
+                    rect: Rect::from_xywh(20.0, 20.0, 60.0, 60.0),
+                },
+                Style {
+                    join,
+                    ..stroked(10.0)
+                },
+            );
+            render_artboard(&d, 1.0)
+        };
+        let (miter, round, bevel) = (at(Join::Miter), at(Join::Round), at(Join::Bevel));
+        assert!(painted(&miter, 15, 15), "el inglete llega a la esquina");
+        assert!(!painted(&round, 15, 15) && !painted(&bevel, 15, 15));
+        // El bisel corta más que el redondeo en la diagonal.
+        assert!(painted(&round, 17, 17) && !painted(&bevel, 17, 17));
+    }
+
     #[test]
     fn stroke_line_and_concave_path() {
         let mut d = Document::new();
@@ -273,6 +420,7 @@ mod tests {
                 fill: Some(BLUE),
                 stroke: Some(RED),
                 stroke_width: 4.0,
+                ..Style::default()
             },
         );
         // "U" cóncava: el hueco no debe rellenarse.
@@ -323,6 +471,7 @@ mod tests {
                 fill: None,
                 stroke: Some(BLUE),
                 stroke_width: 30.0,
+                ..Style::default()
             },
         );
         let far = d.add(

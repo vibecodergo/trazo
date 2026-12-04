@@ -2339,3 +2339,93 @@ fn cursor_priority_matches_click_priority_handles_before_guides() {
         egui::CursorIcon::ResizeHorizontal
     );
 }
+
+// ------------------------------------------------------------ opciones de trazo
+
+fn select_for_stroke_options(h: &mut Harness, ids: Vec<u64>) {
+    h.app.selection = ids;
+    h.frames(3);
+}
+
+#[test]
+fn stroke_options_panel_changes_style_with_one_history_entry_each() {
+    use crate::model::{Cap, Join};
+    let (d, id) = one_rect();
+    let mut h = Harness::new(d);
+    select_for_stroke_options(&mut h, vec![id]);
+    let before = h.app.history.undo.len();
+    // Extremo: un clic, una entrada.
+    let r = h.rect("trazo:extremo-redondo");
+    h.click_at(r.center());
+    assert_eq!(h.app.doc.get(id).unwrap().style.cap, Cap::Round);
+    assert_eq!(h.app.history.undo.len(), before + 1);
+    // Unión.
+    let r = h.rect("trazo:union-bisel");
+    h.click_at(r.center());
+    assert_eq!(h.app.doc.get(id).unwrap().style.join, Join::Bevel);
+    assert_eq!(h.app.history.undo.len(), before + 2);
+    // Patrón discontinuo: aparece el patrón por defecto (múltiplos del grosor 2).
+    let r = h.rect("trazo:discontinuo");
+    h.click_at(r.center());
+    assert_eq!(h.app.doc.get(id).unwrap().style.dash, [8.0, 6.0]);
+    assert_eq!(h.app.history.undo.len(), before + 3);
+    // Volver a hacer clic en la opción ya activa no añade historial.
+    let r = h.rect("trazo:discontinuo");
+    h.click_at(r.center());
+    assert_eq!(h.app.history.undo.len(), before + 3);
+    // Los controles nuevos se reflejan en new_style (formas nuevas).
+    assert_eq!(h.app.new_style.cap, Cap::Round);
+    assert_eq!(h.app.new_style.join, Join::Bevel);
+    assert_eq!(h.app.new_style.dash, [8.0, 6.0]);
+    // Deshacer devuelve el estilo anterior paso a paso.
+    h.app.undo();
+    assert_eq!(h.app.doc.get(id).unwrap().style.dash, [0.0, 0.0]);
+    h.app.undo();
+    h.app.undo();
+    let s = h.app.doc.get(id).unwrap().style;
+    assert_eq!(
+        (s.cap, s.join, s.dash),
+        (Cap::Butt, Join::Miter, [0.0, 0.0])
+    );
+}
+
+#[test]
+fn dotted_option_sets_zero_dash_and_round_cap_and_continuous_restores() {
+    use crate::model::Cap;
+    let (d, id) = one_rect();
+    let mut h = Harness::new(d);
+    select_for_stroke_options(&mut h, vec![id]);
+    let before = h.app.history.undo.len();
+    let r = h.rect("trazo:punteado");
+    h.click_at(r.center());
+    let s = h.app.doc.get(id).unwrap().style;
+    assert_eq!(s.dash, [0.0, 4.0]);
+    assert_eq!(s.cap, Cap::Round);
+    assert_eq!(h.app.history.undo.len(), before + 1, "una sola entrada");
+    h.frames(2);
+    let r = h.rect("trazo:continuo");
+    h.click_at(r.center());
+    assert_eq!(h.app.doc.get(id).unwrap().style.dash, [0.0, 0.0]);
+    assert_eq!(h.app.history.undo.len(), before + 2);
+}
+
+#[test]
+fn stroke_options_apply_to_the_whole_selection_and_are_hidden_without_stroke() {
+    use crate::model::Cap;
+    let (d, [a, b, _]) = three_shapes();
+    let mut h = Harness::new(d);
+    select_for_stroke_options(&mut h, vec![a, b]);
+    let before = h.app.history.undo.len();
+    let r = h.rect("trazo:extremo-cuadrado");
+    h.click_at(r.center());
+    assert_eq!(h.app.doc.get(a).unwrap().style.cap, Cap::Square);
+    assert_eq!(h.app.doc.get(b).unwrap().style.cap, Cap::Square);
+    assert_eq!(h.app.history.undo.len(), before + 1);
+    // Sin trazo no hay controles que no hagan nada.
+    for id in [a, b] {
+        h.app.doc.get_mut(id).unwrap().style.stroke = None;
+    }
+    h.app.doc_gen += 1;
+    h.frames(3);
+    assert!(h.app.layers.rect_of("trazo:extremo-plano").is_none());
+}

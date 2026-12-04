@@ -3,7 +3,7 @@
 use super::icons::{self, Icon};
 use super::{TrazoApp, theme};
 use crate::geom::{Rect, Vec2};
-use crate::model::{Color, ShapeKind};
+use crate::model::{Cap, Color, Join, ShapeKind, Style};
 use crate::ops;
 use eframe::egui;
 use egui::color_picker::{Alpha, color_edit_button_srgba};
@@ -549,6 +549,142 @@ fn style_fields(app: &mut TrazoApp, ui: &mut egui::Ui, ids: &[u64]) {
         if let Some(c) = value {
             app.new_style.stroke = Some(c);
         }
+    }
+    if first.stroke.is_some() && first.stroke_width > 0.0 {
+        stroke_options(app, ui, ids, first);
+    }
+}
+
+/// Un cambio en las opciones de trazo (se aplica a toda la selección y a
+/// `new_style`, en una sola entrada del historial).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum StrokeOption {
+    Cap(Cap),
+    Join(Join),
+    Dash([f32; 2]),
+    /// Punteado de puntos: raya de longitud 0 y extremos redondos.
+    Dots(f32),
+}
+
+/// Patrón de raya y hueco por defecto al elegir «Discontinuo» (múltiplos del grosor).
+fn dashed_preset(width: f32) -> [f32; 2] {
+    let w = width.max(1.0);
+    [4.0 * w, 3.0 * w]
+}
+
+/// Aplica una opción de trazo a un estilo.
+fn apply_stroke_option(style: &mut Style, opt: StrokeOption) {
+    match opt {
+        StrokeOption::Cap(c) => style.cap = c,
+        StrokeOption::Join(j) => style.join = j,
+        StrokeOption::Dash(d) => style.dash = d,
+        StrokeOption::Dots(gap) => {
+            style.dash = [0.0, gap];
+            style.cap = Cap::Round;
+        }
+    }
+}
+
+fn stroke_options(app: &mut TrazoApp, ui: &mut egui::Ui, ids: &[u64], first: Style) {
+    let mut change: Option<StrokeOption> = None;
+    let dashed = first.dash_pattern();
+    let dotted = matches!(dashed, Some([on, _]) if on == 0.0);
+    let w = first.stroke_width;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Patrón").color(theme::TEXT_DIM));
+        let mut pick = |ui: &mut egui::Ui, text: &str, on: bool, opt: StrokeOption, key: &str| {
+            let r = ui.selectable_label(on, text);
+            app.layers.mark(key.into(), r.rect);
+            if r.clicked() && !on {
+                change = Some(opt);
+            }
+        };
+        pick(
+            ui,
+            "Continuo",
+            dashed.is_none(),
+            StrokeOption::Dash([0.0, 0.0]),
+            "trazo:continuo",
+        );
+        pick(
+            ui,
+            "Discontinuo",
+            dashed.is_some() && !dotted,
+            StrokeOption::Dash(dashed_preset(w)),
+            "trazo:discontinuo",
+        );
+        pick(
+            ui,
+            "Punteado",
+            dotted,
+            StrokeOption::Dots(2.0 * w.max(1.0)),
+            "trazo:punteado",
+        );
+    });
+    if let Some([mut on, mut off]) = dashed {
+        let (mut c_on, mut c_off) = (false, false);
+        ui.horizontal(|ui| {
+            if !dotted {
+                ui.label(RichText::new("Raya").color(theme::TEXT_DIM));
+                c_on = ui
+                    .add(
+                        egui::DragValue::new(&mut on)
+                            .speed(0.1)
+                            .range(0.1..=1000.0)
+                            .max_decimals(2),
+                    )
+                    .changed();
+            }
+            ui.label(RichText::new("Hueco").color(theme::TEXT_DIM));
+            c_off = ui
+                .add(
+                    egui::DragValue::new(&mut off)
+                        .speed(0.1)
+                        .range(0.1..=1000.0)
+                        .max_decimals(2),
+                )
+                .changed();
+        });
+        if c_on || c_off {
+            change = Some(StrokeOption::Dash([on, off]));
+        }
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Extremo").color(theme::TEXT_DIM));
+        for (c, text, key) in [
+            (Cap::Butt, "Plano", "trazo:extremo-plano"),
+            (Cap::Round, "Redondo", "trazo:extremo-redondo"),
+            (Cap::Square, "Cuadrado", "trazo:extremo-cuadrado"),
+        ] {
+            let r = ui.selectable_label(first.cap == c, text);
+            app.layers.mark(key.into(), r.rect);
+            if r.clicked() && first.cap != c {
+                change = Some(StrokeOption::Cap(c));
+            }
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("Unión").color(theme::TEXT_DIM));
+        for (j, text, key) in [
+            (Join::Miter, "Inglete", "trazo:union-inglete"),
+            (Join::Round, "Redonda", "trazo:union-redonda"),
+            (Join::Bevel, "Bisel", "trazo:union-bisel"),
+        ] {
+            let r = ui.selectable_label(first.join == j, text);
+            app.layers.mark(key.into(), r.rect);
+            if r.clicked() && first.join != j {
+                change = Some(StrokeOption::Join(j));
+            }
+        }
+    });
+    if let Some(opt) = change {
+        let doc = app.edit();
+        for id in ids {
+            if let Some(s) = doc.get_mut(*id) {
+                apply_stroke_option(&mut s.style, opt);
+            }
+        }
+        apply_stroke_option(&mut app.new_style, opt);
     }
 }
 

@@ -17,5 +17,5 @@ pub mod app;
 pub use geom::{Rect, Vec2};
 pub use history::History;
 pub use hit::Handle;
-pub use model::{Color, Document, Guide, GuideAxis, PathNode, Shape, ShapeKind, Style};
+pub use model::{Cap, Color, Document, Guide, GuideAxis, Join, PathNode, Shape, ShapeKind, Style};
 pub use view::Camera;

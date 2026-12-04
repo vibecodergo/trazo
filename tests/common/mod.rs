@@ -52,7 +52,7 @@ pub fn fill_only(c: Color) -> Style {
     Style {
         fill: Some(c),
         stroke: None,
-        stroke_width: 0.0,
+        stroke_width: 0.0, ..Style::default()
     }
 }
 
@@ -60,7 +60,7 @@ pub fn stroke_only(c: Color, w: f32) -> Style {
     Style {
         fill: None,
         stroke: Some(c),
-        stroke_width: w,
+        stroke_width: w, ..Style::default()
     }
 }
 
@@ -87,7 +87,7 @@ pub fn sample_doc() -> Document {
         Style {
             fill: Some(Color::rgba(255, 0, 0, 128)),
             stroke: Some(Color::rgba(0, 0, 0, 1)),
-            stroke_width: 1.5,
+            stroke_width: 1.5, ..Style::default()
         },
     );
     d.add(
