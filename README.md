@@ -12,8 +12,18 @@ cargo run --release -- ejemplos/demo.trazo.json
 cargo test
 ```
 
-En Linux hacen falta las bibliotecas de sistema habituales de una ventana X11 o
-Wayland con OpenGL (Mesa, `libxkbcommon-x11`).
+### Requisitos del sistema
+
+- Rust estable con edición 2024 (1.85 o posterior).
+- Una GPU o un driver con OpenGL 2.0+ / GLES 2.0+. Sin GPU sirve Mesa llvmpipe
+  (renderizado por software).
+- En Linux, además de las bibliotecas de X11 o Wayland:
+  - `libxkbcommon-x11-0`: winit la carga en tiempo de ejecución y sin ella la
+    ventana no arranca en X11;
+  - `libegl1` y Mesa (`libgl1-mesa-dri`).
+
+  En Debian/Ubuntu: `apt install libxkbcommon-x11-0 libegl1 libgl1-mesa-dri`.
+- Para la prueba de humo sin pantalla: `xvfb`.
 
 ### Prueba de humo
 
@@ -25,7 +35,9 @@ Abre la ventana real con el archivo dado (o con un documento de ejemplo construi
 en código). Selecciona una forma, la duplica, deshace y rehace. Después escribe
 `smoke.svg`, `smoke.png` y `screenshot.png` en `<dir_salida>` e imprime
 `SMOKE OK svg=<bytes> png=<bytes> screenshot=<an>x<al>`. Si algo falla imprime
-`SMOKE FAIL <motivo>` y sale con código 1. Tiene un límite de 20 s.
+`SMOKE FAIL <motivo>` y sale con código 1. Tiene un límite de 20 s. La captura se
+toma antes de exportar, y el proceso termina directamente tras imprimir el
+resultado (ver «Problema conocido con Xvfb»).
 
 ## Uso
 
@@ -89,6 +101,14 @@ seleccionada.
 Los atajos no actúan mientras un campo de texto tiene el foco ni con un diálogo
 abierto.
 
+### Deshacer y cambios sin guardar
+
+Cada gesto es una entrada del historial (hasta 200): un arrastre en el lienzo o en
+un campo numérico, un cambio de color, o la edición de un campo de Propiedades
+(pasar a otro campo con Tab confirma el anterior). Nuevo, Abrir y cerrar la
+ventana con cambios sin guardar piden confirmación («Descartar cambios» o
+«Cancelar»).
+
 ## Archivos
 
 - **`.trazo.json`**: JSON con `schema_version` (actual: 1), `app` y `document`.
@@ -103,12 +123,86 @@ abierto.
 - **PNG**: se rasteriza la mesa de trabajo a escala 1x o 2x, con el mismo
   renderizador que el lienzo.
 
-### Limitación conocida
+Abrir, guardar y exportar usan un diálogo propio con un campo de ruta (ver «No
+implementado»). Si falta la extensión, se añade `.trazo.json`, `.svg` o `.png`.
 
-Abrir, guardar y exportar usan un diálogo propio con un campo de ruta, no el
-selector de archivos del sistema. Así se evitan dependencias de GTK o del portal
-XDG (ver `DECISIONES.md`, D5). Si falta la extensión, se añade `.trazo.json`,
-`.svg` o `.png`.
+## No implementado
+
+Estas funciones no existen en esta versión:
+
+- **Editar los nodos de una ruta ya creada**: una ruta se puede mover, escalar y
+  cambiar de estilo, pero sus nodos y puntos de control no se pueden mover, añadir
+  ni borrar después de terminarla.
+- **Rotación** de formas.
+- **Grupos**.
+- **Portapapeles**: no hay copiar, cortar ni pegar (solo Duplicar, Ctrl+D).
+- **Texto**.
+- **Degradados, patrones, opacidad por forma y efectos** (sombras, desenfoque). El
+  relleno y el trazo son colores sólidos; el canal alfa del color sí se respeta.
+- **Opciones de trazo**: discontinuo, extremos, uniones y alineación del trazo.
+- **Guías, reglas, rejilla y ajuste** (snap).
+- **Alinear y distribuir**.
+- **Operaciones booleanas** entre formas.
+- **Importar SVG** u otros formatos; solo se abre `.trazo.json`.
+- **Selector de archivos nativo**: abrir, guardar y exportar usan un diálogo propio
+  con un campo de ruta, para no depender de GTK ni del portal XDG (`DECISIONES.md`,
+  D5).
+- **Varios documentos o mesas de trabajo** a la vez.
+- **Archivos recientes y guardado automático**.
+- **Preferencias, tema claro e idiomas** distintos del español.
+
+## Fuera de alcance
+
+No forman parte del proyecto y no están previstos: colaboración en tiempo real,
+componentes o símbolos, auto-layout, plugins, texto avanzado (tipografía, párrafos,
+texto en ruta) y almacenamiento o sincronización en la nube. Trazo no usa la red.
+
+## Rendimiento medido
+
+Medido en un contenedor Linux con 4 núcleos, sin GPU (Mesa llvmpipe bajo Xvfb),
+compilación `--release`. Los tiempos son de CPU en ese equipo; con otro hardware
+cambian.
+
+| Medida | 100 formas | 1000 formas | 5000 formas |
+|---|---|---|---|
+| Rasterizado completo del lienzo, 1280×800, todo a la vista | 6,4 ms | 59,6 ms | 297 ms |
+| Rasterizado completo, 1600×1000 | 8,1 ms | 73,4 ms | 381 ms |
+| Frame de interfaz con el ratón en movimiento (sin re-rasterizar) | — | 0,24 ms | — |
+| Frame durante el zoom con la rueda (textura anterior escalada) | — | 0,27 ms | — |
+| Frame al mover la forma de arriba | — | 2,7 ms | 2,8 ms |
+| Frame al mover la forma del fondo | — | 6,5 ms | 6,7 ms |
+| Memoria extra del historial lleno (200 instantáneas) | +0 MB | +17 MB | +134 MB |
+
+Otras cifras: binario release de 9,05 MB; RSS máximo de 130 MB en la prueba de humo
+(casi todo es Mesa llvmpipe); 0 % de CPU en reposo (eframe solo repinta con
+entrada); ningún hilo propio (los hilos extra son del driver de Mesa).
+
+Cómo se consigue:
+
+- El lienzo se rasteriza con tiny-skia solo cuando cambian el documento, la
+  cámara o el tamaño; si no, se reutiliza la textura.
+- Se descartan las formas cuyo rectángulo (con el trazo) no toca la vista. Ayuda
+  con zoom alto; con todo el documento a la vista no reduce el trabajo.
+- Durante el paneo y el zoom con la rueda se dibuja la textura anterior
+  desplazada y escalada; el lienzo se re-rasteriza al soltar o 120 ms después del
+  último paso de la rueda.
+- Al mover o escalar, las formas que quedan por debajo y por encima de la
+  selección se rasterizan una vez al empezar el gesto; en cada frame solo se
+  dibuja la selección y se compone.
+- La lista de capas solo maqueta las filas visibles.
+
+**Límite práctico**: hasta unas 1000 formas la interacción es fluida. Los
+re-rasterizados completos (al soltar un paneo o zoom, al cambiar un color, al
+deshacer) cuestan unos 60 ms con 1000 formas y 300 ms con 5000, a la vista y en
+este equipo sin GPU.
+
+### Problema conocido con Xvfb
+
+Bajo Xvfb, winit 0.30 puede entrar en pánico al cerrar
+(`window.rs: inner_position_physical`, `unwrap` sobre un error `BadWindow`).
+Lo provoca egui-winit, que consulta la posición de la ventana en cada frame; el
+código de Trazo no la pide. Por eso el modo de humo termina el proceso
+directamente tras escribir sus resultados, en lugar de cerrar la ventana.
 
 ## Estructura
 

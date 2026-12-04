@@ -126,3 +126,15 @@ que es **hipótesis**.
 6. **Bloqueo y visibilidad**: las formas bloqueadas pueden seleccionarse desde Capas (para cambiar estilo, nombre o desbloquearlas), pero no reciben tiradores ni cambios de geometría. Ocultar una forma la quita de la selección.
 7. **Requisitos del sistema en Linux**: las bibliotecas `libxkbcommon-x11-0` (winit la carga en tiempo de ejecución; sin ella la ventana no arranca en X11) y `libegl1`, además de Mesa. En el contenedor de desarrollo se instalaron con apt para la prueba de humo bajo Xvfb.
 8. **Zoom por teclado de egui desactivado** (`zoom_with_keyboard = false`) para que Ctrl+0 ajuste la vista a la mesa en lugar de cambiar la escala de la interfaz.
+
+## D12. Correcciones tras la revisión del Supervisor (docs/revision-supervisor.md)
+
+1. **Descarte por vista** (`render::shape_may_be_visible`): una forma se dibuja si su rectángulo con trazo, ampliado por 1,5 × grosor (inglete) y un píxel de pantalla, cruza la vista. El resultado es idéntico píxel a píxel al de no descartar (prueba `culls_offscreen_shapes_without_changing_pixels`).
+2. **Paneo y zoom sin re-rasterizar**: si solo cambia la cámara y hay un paneo en curso (espacio o botón central) o un paso de rueda hace menos de 120 ms, se dibuja la textura anterior con la transformación entre cámaras y se pide un repintado con `request_repaint_after` para el instante en que vence el plazo. No hay repintado continuo. Las zonas que entran en la vista quedan vacías hasta soltar.
+3. **Caché de capas al mover o escalar**: al empezar el gesto se rasterizan las formas por debajo de la selección (con el fondo) y las de encima; en cada frame solo se dibuja el tramo seleccionado y se compone con `draw_pixmap`. La composición difiere del render completo como mucho en 2 niveles por canal (redondeo de tiny-skia); al terminar el gesto se vuelve a rasterizar completo.
+4. **Mover y escalar solo afectan a formas visibles y desbloqueadas**, el mismo filtro que los límites de los tiradores (M2).
+5. **Historial por campo**: si cambia el widget con foco de teclado (Tab), la edición en curso se confirma (M1).
+6. **Cerrar con cambios**: se cancela el cierre (`ViewportCommand::CancelClose`) y se pregunta; al aceptar se envía `Close`. En modo de humo no se pregunta (M3).
+7. **Lista de capas virtualizada** con `ScrollArea::show_rows` y filas de altura fija (24 px). El renombrado en línea funciona igual porque la fila que se renombra está visible mientras se edita (M4).
+8. **Salida del modo de humo**: tras escribir resultados el proceso termina con `std::process::exit(0)`. Con `ViewportCommand::Close`, bajo Xvfb, winit 0.30.13 a veces entra en pánico en `x11/window.rs` (`inner_position_physical`, `unwrap` de `translate_coords` con `BadWindow`), porque egui-winit 0.38 consulta `inner_position()` en cada frame (`update_viewport_info`). Trazo no pide la posición de la ventana; es un fallo de winit con una ventana ya destruida. La captura se toma antes de exportar para que la barra de estado no muestre rutas (M5).
+9. **Muestras de color con borde de contraste** (`TEXT_DIM`, 1 px, por fuera) y trazo de la elipse de la demo en `#4d6b3c` (M6).
