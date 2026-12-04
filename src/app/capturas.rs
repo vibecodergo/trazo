@@ -519,7 +519,22 @@ fn script() -> VecDeque<Step> {
     q.push(act0(|app| app.dialog = None));
     q.push(Step::Frames(3));
 
+    // 11 y 12 Menús (clic real en la barra superior).
+    q.push(act(|_| {
+        let mut v = click(Pos2::new(30.0, 14.0));
+        v.extend(shot("11-menu-archivo.png"));
+        v
+    }));
+    q.push(act(|_| {
+        // Cierra el menú con un clic en la barra de estado y abre Editar.
+        let mut v = click(Pos2::new(600.0, 786.0));
+        v.extend(click(Pos2::new(88.0, 14.0)));
+        v.extend(shot("12-menu-editar.png"));
+        v
+    }));
     // 13 Grupo: Casa y Tejado agrupados, y un clic en el lienzo selecciona ambos.
+    // Cierra el menú Editar con un clic en la barra de estado.
+    q.push(act(|_| click(Pos2::new(600.0, 786.0))));
     q.push(act(|app| {
         load(app, document(), true);
         let casa = shape_id(app, "Casa");
@@ -537,19 +552,6 @@ fn script() -> VecDeque<Step> {
         v
     }));
 
-    // 11 y 12 Menús (clic real en la barra superior).
-    q.push(act(|_| {
-        let mut v = click(Pos2::new(30.0, 14.0));
-        v.extend(shot("11-menu-archivo.png"));
-        v
-    }));
-    q.push(act(|_| {
-        // Cierra el menú con un clic en la barra de estado y abre Editar.
-        let mut v = click(Pos2::new(600.0, 786.0));
-        v.extend(click(Pos2::new(88.0, 14.0)));
-        v.extend(shot("12-menu-editar.png"));
-        v
-    }));
     q.into()
 }
 

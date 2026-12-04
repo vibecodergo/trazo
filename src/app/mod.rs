@@ -383,12 +383,16 @@ impl TrazoApp {
     /// Agrupar aplica con 2 o más formas seleccionadas que no sean ya, todas
     /// juntas, un mismo grupo.
     pub fn can_group(&self) -> bool {
-        let groups: Vec<Option<u64>> = self
-            .selection
-            .iter()
-            .filter_map(|id| self.doc.get(*id))
-            .map(|s| s.group)
-            .collect();
+        let mut seen = Vec::new();
+        let mut groups: Vec<Option<u64>> = Vec::new();
+        for id in &self.selection {
+            if let Some(s) = self.doc.get(*id)
+                && !seen.contains(id)
+            {
+                seen.push(*id);
+                groups.push(s.group);
+            }
+        }
         groups.len() >= 2 && !(groups[0].is_some() && groups.iter().all(|g| *g == groups[0]))
     }
 

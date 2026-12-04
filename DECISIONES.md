@@ -171,7 +171,7 @@ Diseño en `docs/tanda2/diseno.md` (sección A). Decisiones concretas:
    las formas con el mismo valor forman un grupo, sin anidar. El id sale de
    `Document::alloc_id`, así que comparte contador con las formas y `next_id` siempre
    queda por encima.
-2. **`SCHEMA_VERSION = 2`** con `io::migrate` explícito desde 1 (borra cualquier
+2. **`SCHEMA_VERSION = 2`** con una función privada `io::migrate` (la aplica `from_json`) explícita desde 1 (borra cualquier
    `group` que traiga un archivo v1). Fixture `tests/fixtures/ejemplo-v1.trazo.json`
    y pruebas en `tests/serialization.rs`. Se sube porque una versión antigua leería
    un v2 y perdería los grupos sin avisar.

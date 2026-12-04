@@ -99,7 +99,7 @@ es (0,0)-(width,height).
 - **`io.rs`**: `const SCHEMA_VERSION: u32 = 2`, `FileFormat { schema_version, app,
   document }`, `to_json(&Document) -> String`, `from_json(&str) -> Result<Document,
   IoError>` (rechaza versión ausente, 0, no entera o mayor que la soportada; migra desde la 1
-  con `migrate`),
+  con la función privada `migrate`, aplicada dentro de `from_json`),
   `validate_and_repair(&mut Document)`, `save(path, &doc)`, `load(path)`. `MAX_ID = 2^53`.
 - **`render.rs`**: el rasterizador único. `shape_path(&ShapeKind) ->
   Option<tiny_skia::Path>`, `draw_shape(&mut Pixmap, &Shape, Transform)`,
@@ -156,7 +156,7 @@ Pruebas de integración en `tests/` (`camera`, `export`, `geometry`, `hit_testin
    foco de teclado, solo si el documento cambió. **Cada gesto es una sola entrada**
    (un arrastre, un cambio de color, un campo numérico). Nunca modifiques `app.doc`
    directamente ni llames a `history.record` por tu cuenta para una edición.
-3. **`schema_version`.** Hoy es 2 (`io::SCHEMA_VERSION`; la 2 añadió `Shape.group`, migración desde la 1 en `io::migrate`). Si cambias lo que se
+3. **`schema_version`.** Hoy es 2 (`io::SCHEMA_VERSION`; la 2 añadió `Shape.group`, migración desde la 1 en la función privada `io::migrate`, llamada por `from_json`). Si cambias lo que se
    guarda de forma incompatible (campo obligatorio nuevo, semántica distinta):
    sube la constante, añade en `from_json` un paso de migración de cada versión
    anterior a la actual (los campos opcionales nuevos con `#[serde(default)]` pueden no
@@ -273,19 +273,12 @@ cambio de modelo o esquema, y pruebas.
    - Pruebas: render y hit-test coinciden con la forma girada (misma regla non-zero);
      rotación de 90° de un rectángulo intercambia ancho/alto del bbox; SVG y PNG
      equivalentes; escalar una forma girada; bloqueadas no rotan; undo de un gesto.
-3. **Grupos.** Agrupar y desagrupar, seleccionar el grupo como unidad, mover y escalar.
-   - Archivos: `src/model.rs`, `src/ops.rs` (`group`, `ungroup`, que
-     translate/scale/delete/duplicate/z-order traten el grupo), `src/hit.rs`, `src/render.rs`,
-     `src/export_svg.rs` (`<g>`), `src/app/panels.rs` (capas con jerarquía),
-     `src/app/mod.rs` (Ctrl+G / Ctrl+Mayús+G), `src/io.rs`.
-   - Modelo/esquema: nuevo `ShapeKind::Group { children: Vec<Shape> }` o un
-     `parent: Option<u64>`; decidir y registrar en DECISIONES.md. Es un cambio de formato:
-     subir `SCHEMA_VERSION` (a 3 si ya hizo falta la 2) con migración (documentos
-     antiguos sin grupos se abren igual). Revisar `validate_and_repair` (ids únicos
-     también dentro de los grupos) y el alcance de visible/locked del grupo.
-   - Pruebas: agrupar y desagrupar son inversos; ids únicos y estables; ida y vuelta
-     JSON; mover un grupo mueve a los hijos y respeta bloqueados; z-order; SVG con `<g>`;
-     undo de «agrupar» es una entrada.
+3. **Grupos** (hecho, D14: modelo plano de un nivel con `Shape.group`, SVG con
+   `data-group`, schema 2). Trabajo futuro: **grupos anidados** (un grupo dentro de otro,
+   probablemente `ShapeKind::Group` o `parent`), SVG con `<g>` (hoy no se usa para no
+   romper el orden z), jerarquía en Capas y alcance de visible/locked del grupo; sería
+   un cambio de formato (schema 3 con migración) y habría que revisar
+   `validate_and_repair`.
 4. **Portapapeles.** Copiar, cortar y pegar dentro de la aplicación.
    - Archivos: `src/app/mod.rs` (`Action::Copy/Cut/Paste`, atajos Ctrl+C/X/V, entradas en
      Editar, campo `clipboard: Vec<Shape>` en `TrazoApp`), `src/ops.rs` (`paste` que

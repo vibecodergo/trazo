@@ -982,3 +982,11 @@ fn edit_menu_group_entries_follow_selection() {
     h.app.run_action(Action::Ungroup);
     assert!(h.app.can_group() && !h.app.can_ungroup());
 }
+
+#[test]
+fn can_group_ignores_duplicate_ids_in_selection() {
+    let (d, [a, ..]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a, a];
+    assert!(!h.app.can_group());
+}
