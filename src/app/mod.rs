@@ -88,6 +88,8 @@ pub enum Action {
     Copy,
     Cut,
     Paste,
+    /// Pegar con desplazamiento cero aunque el sitio esté ocupado.
+    PasteInPlace,
     Group,
     Ungroup,
     Align(ops::Align),
@@ -524,6 +526,18 @@ impl TrazoApp {
                     self.set_status(Self::count_msg(n, "Pegada", "Pegadas"));
                 }
             }
+            Action::PasteInPlace => {
+                if self.clipboard.is_empty() {
+                    self.set_status("El portapapeles de Trazo está vacío");
+                } else {
+                    let clip = self.clipboard.clone();
+                    self.selection = ops::paste(self.edit(), &clip, Vec2::ZERO);
+                    self.commit_pending();
+                    let n = self.selection.len();
+                    let msg = Self::count_msg(n, "Pegada", "Pegadas");
+                    self.set_status(format!("{msg} en su sitio"));
+                }
+            }
             Action::Group => {
                 if self.can_group() {
                     let ids = self.selection.clone();
@@ -644,6 +658,11 @@ impl TrazoApp {
                 }
             }
             // Primero las combinaciones con Mayús (la comparación es "lógica").
+            // Ctrl+Mayús+V no es un comando de pegado para egui-winit (exige solo
+            // Ctrl): llega como `Event::Key` y no como `Event::Paste` (D17).
+            if i.consume_key(cs, Key::V) {
+                out.push(Action::PasteInPlace);
+            }
             if i.consume_key(cs, Key::S) {
                 out.push(Action::SaveAs);
             }
@@ -795,6 +814,12 @@ impl TrazoApp {
                     ("Copiar", "Ctrl+C", Action::Copy, has_sel),
                     ("Cortar", "Ctrl+X", Action::Cut, has_sel),
                     ("Pegar", "Ctrl+V", Action::Paste, !self.clipboard.is_empty()),
+                    (
+                        "Pegar en el mismo sitio",
+                        "Ctrl+Mayús+V",
+                        Action::PasteInPlace,
+                        !self.clipboard.is_empty(),
+                    ),
                     ("Agrupar", "Ctrl+G", Action::Group, self.can_group()),
                     (
                         "Desagrupar",

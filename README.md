@@ -161,6 +161,7 @@ seleccionada.
 | Ctrl+Z / Ctrl+Mayús+Z o Ctrl+Y | Deshacer / Rehacer |
 | Ctrl+D | Duplicar (desplazado 10, 10) |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copiar / Cortar / Pegar formas (ver «Portapapeles») |
+| Ctrl+Mayús+V | Pegar en el mismo sitio |
 | Ctrl+G / Ctrl+Mayús+G | Agrupar / Desagrupar las formas seleccionadas |
 | Supr o Retroceso | Eliminar |
 | Ctrl+A | Seleccionar todo lo visible y desbloqueado |
@@ -180,6 +181,12 @@ Pegar las coloca encima de todo, con ids nuevos y grupos nuevos, y las seleccion
 ya hay una forma idéntica en ese sitio se desplazan 10, 10 (de nuevo en cada pegado
 seguido). Cortar y Pegar son una entrada del historial; Copiar no. Con un campo de
 texto enfocado o un diálogo abierto los atajos los usa el campo.
+
+**Pegar en el mismo sitio** (Editar o Ctrl+Mayús+V) pega siempre con desplazamiento
+cero, aunque ya haya una copia idéntica debajo; cada pegado es una entrada del
+historial.
+
+![Menú Editar con Pegar en el mismo sitio](docs/capturas/15-menu-editar-pegar-en-sitio.png)
 
 **Limitación**: por defecto el SVG de la selección que Copiar envía al portapapeles
 del sistema no sale de Trazo (solo se pega dentro de la aplicación). Compilando con

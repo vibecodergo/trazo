@@ -566,6 +566,22 @@ fn script() -> VecDeque<Step> {
         v.extend(shot("14-menu-objeto.png"));
         v
     }));
+
+    // 15 Editar con algo en el portapapeles: «Pegar en el mismo sitio» activa.
+    q.push(act(|app| {
+        load(app, document(), true);
+        app.selection = vec![shape_id(app, "Casa")];
+        app.run_action(Action::Copy);
+        // Cierra el menú Objeto con un clic en la barra de estado.
+        let mut v = click(Pos2::new(600.0, 786.0));
+        v.extend(vec![Step::Wait(0.4)]);
+        v
+    }));
+    q.push(act(|_| {
+        let mut v = click(Pos2::new(88.0, 14.0));
+        v.extend(shot("15-menu-editar-pegar-en-sitio.png"));
+        v
+    }));
     q.into()
 }
 

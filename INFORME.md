@@ -111,6 +111,15 @@ Total de pruebas: **191 pasadas, 0 fallidas** (antes de la tanda, 151).
 - **Portapapeles** (D15): interno; el del sistema es la feature opcional `portapapeles-sistema`.
 - **Alinear y distribuir** (D16): menú «Objeto».
 
+## Tanda 3: completar la primera versión (en curso)
+
+Comandos ejecutados tras cada punto (Linux, Xvfb); el detalle de cada decisión está en
+`DECISIONES.md` (D17 en adelante) y el avance en `docs/tanda3/estado.md`.
+
+- **Punto 1, pegar en el mismo sitio (D17)**: `cargo test` → 194 pasadas, 0 fallidas
+  (191 + 3 de interfaz); `cargo clippy --all-targets` → 0 avisos;
+  `--capturas` → `CAPTURAS OK ... 15-menu-editar-pegar-en-sitio.png`.
+
 ## Qué no está implementado
 
 Está listado en `README.md` → «No implementado». Lo principal:

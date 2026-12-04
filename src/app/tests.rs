@@ -1040,6 +1040,68 @@ fn copy_paste_creates_shifted_copies_with_one_entry_each() {
 }
 
 #[test]
+fn paste_in_place_twice_gives_identical_copies_one_entry_each() {
+    let (d, [a, b, _]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a, b];
+    let orig: Vec<_> = [a, b]
+        .iter()
+        .map(|id| h.app.doc.get(*id).unwrap().kind.clone())
+        .collect();
+    ev_frame(&mut h, Event::Copy);
+    // Ctrl+Mayús+V llega como Event::Key (no como Event::Paste).
+    h.key(egui::Key::V, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.app.doc.shapes.len(), 5);
+    assert_eq!(h.app.history.undo.len(), 1);
+    assert_eq!(h.app.status.text, "Pegadas 2 formas en su sitio");
+    h.key(egui::Key::V, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.app.doc.shapes.len(), 7);
+    assert_eq!(h.app.history.undo.len(), 2);
+    for copy in 0..2 {
+        for (k, kind) in orig.iter().enumerate() {
+            assert_eq!(&h.app.doc.shapes[3 + copy * 2 + k].kind, kind);
+        }
+    }
+    assert_eq!(h.app.selection.len(), 2);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.doc.shapes.len(), 5);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.doc.shapes.len(), 3);
+    h.key(egui::Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.app.doc.shapes.len(), 5);
+}
+
+#[test]
+fn paste_in_place_empty_clipboard_and_menu_state() {
+    let (d, [a, ..]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.key(egui::Key::V, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.app.doc.shapes.len(), 3);
+    assert!(h.app.history.undo.is_empty());
+    assert_eq!(h.app.status.text, "El portapapeles de Trazo está vacío");
+    h.app.selection = vec![a];
+    h.app.run_action(Action::Copy);
+    h.app.run_action(Action::PasteInPlace);
+    assert_eq!(h.app.doc.shapes.len(), 4);
+    assert_eq!(h.app.history.undo.len(), 1);
+}
+
+#[test]
+fn paste_in_place_shortcut_ignored_with_text_field_focus() {
+    let (d, [a, ..]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a];
+    ev_frame(&mut h, Event::Copy);
+    h.app.layers.renaming = Some((a, "x".to_string()));
+    h.app.layers.focus_pending = true;
+    h.frames(4);
+    assert!(h.ctx.egui_wants_keyboard_input());
+    h.key(egui::Key::V, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.app.doc.shapes.len(), 3);
+    assert!(h.app.history.undo.is_empty());
+}
+
+#[test]
 fn cut_is_one_entry_and_undo_restores() {
     let (d, [a, b, _]) = three_shapes();
     let mut h = Harness::new(d);

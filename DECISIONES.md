@@ -276,3 +276,29 @@ Verificaciones de APIs en D13; diseño en `docs/tanda2/diseno.md` (sección B).
 7. **Limitación**: la unidad de un grupo son sus miembros seleccionados, visibles y
    desbloqueados; un grupo con un miembro bloqueado, o elegido solo en parte desde
    Capas, puede quedar partido al alinear o distribuir.
+
+## D17. Pegar en el mismo sitio (tanda 3, punto 1)
+
+**Verificado** (código fuente de `egui-winit-0.38.0/src/lib.rs`, ~líneas 1142-1170 y
+1558-1575): con `clipboard_shortcuts` activo (por defecto), `is_paste_command` solo es
+cierto para `Key::Paste` o para `modifiers.command_only() && key == V`. Con
+Ctrl+Mayús+V `command_only()` es falso, así que **no** se emite `Event::Paste`: llega
+como un `Event::Key { key: V, pressed, modifiers: Ctrl+Mayús }` normal. Por tanto el
+atajo se detecta con `consume_key(COMMAND | SHIFT, Key::V)` como Ctrl+Mayús+S, sin
+mirar los modificadores de un `Event::Paste`. Ctrl+V sigue llegando como
+`Event::Paste` y hace `Action::Paste`.
+
+**Decisiones**
+1. `Action::PasteInPlace`: `ops::paste(doc, clip, Vec2::ZERO)` sin consultar
+   `paste_offset`; una entrada de historial por pegado, las copias quedan seleccionadas.
+   Con el portapapeles interno vacío no hace nada y lo dice en la barra de estado. El
+   portapapeles del sistema no interviene (la Key no pasa por él), igual que el menú
+   Pegar.
+2. Menú Editar «Pegar en el mismo sitio» (Ctrl+Mayús+V), activo solo con el
+   portapapeles interno no vacío. Ignorado con un campo de texto enfocado o un diálogo.
+3. Captura nueva `15-menu-editar-pegar-en-sitio.png`; `12-menu-editar.png` se regenera
+   porque el menú tiene una entrada más.
+
+**Hipótesis (no verificadas en ventana real)**: en teclados no latinos
+`logical_key.or(physical_key)` debería dar también `Key::V`; no se ha probado. Las
+pruebas inyectan `Event::Key` sintético, no pasan por winit.
