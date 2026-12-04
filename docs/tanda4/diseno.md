@@ -5,6 +5,9 @@ Mismas reglas que la tanda 3 (ver `docs/tanda3/diseno.md`, cabecera). Avance en
 anterior no está en verde.
 
 ## 1. Opciones de trazo
+> Lo vigente es D24 en `DECISIONES.md`: `dash` quedó como `[raya, hueco]` (no `Vec`) y la
+> alineación dentro/fuera se aplazó sin control. Este apartado es el plan original.
+
 - `Style` gana `dash: Vec<f32>` (vacío = continuo), `cap: Cap {Butt, Round, Square}`,
   `join: Join {Miter, Round, Bevel}`, `align: StrokeAlign {Center, Inside, Outside}`,
   todo con `#[serde(default)]` (valores por defecto = comportamiento actual). Esquema 4
