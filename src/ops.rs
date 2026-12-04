@@ -264,8 +264,22 @@ pub enum Axis {
     Vertical,
 }
 
-/// Diferencias menores que esto no cuentan como movimiento.
-const MOVE_EPS: f32 = 1e-4;
+/// Tolerancia por debajo de la cual un desplazamiento no cuenta como movimiento: un
+/// mínimo absoluto más unos pocos épsilon de `f32` por la magnitud de las
+/// coordenadas (a ~5000 un `f32` solo distingue unas 5e-4 unidades, y mover formas
+/// redondea). Así repetir Alinear o Distribuir sobre el resultado no cambia nada ni
+/// crea entradas de historial espurias; no garantiza más que eso.
+fn move_eps(magnitude: f64) -> f64 {
+    1e-4 + 8.0 * f32::EPSILON as f64 * magnitude
+}
+
+/// Mayor magnitud de coordenada en el eje de las unidades (para `move_eps`).
+fn magnitude(units: &[(Vec<u64>, Rect)]) -> f64 {
+    units
+        .iter()
+        .flat_map(|u| [u.1.min.x, u.1.max.x, u.1.min.y, u.1.max.y])
+        .fold(0.0f64, |m, v| m.max(v.abs() as f64))
+}
 
 /// Unidades de alineado: cada grupo presente en `ids` es una unidad (sus miembros
 /// seleccionados) y cada forma suelta es otra. Se ignoran las ocultas, las
@@ -326,6 +340,7 @@ pub fn align(doc: &mut Document, ids: &[u64], how: Align) -> bool {
         .map(|u| u.1)
         .reduce(|a, b| a.union(&b))
         .unwrap();
+    let eps = move_eps(magnitude(&units));
     let mut changed = false;
     for (members, b) in &units {
         let delta = match how {
@@ -336,7 +351,7 @@ pub fn align(doc: &mut Document, ids: &[u64], how: Align) -> bool {
             Align::Bottom => Vec2::new(0.0, total.max.y - b.max.y),
             Align::CenterV => Vec2::new(0.0, total.center().y - b.center().y),
         };
-        if delta.x.abs() > MOVE_EPS || delta.y.abs() > MOVE_EPS {
+        if (delta.x.abs() as f64) > eps || (delta.y.abs() as f64) > eps {
             translate(doc, members, delta);
             changed = true;
         }
@@ -358,34 +373,39 @@ pub fn distribute(doc: &mut Document, ids: &[u64], axis: Axis) -> bool {
     if n < 3 {
         return false;
     }
-    let center = |u: &(Vec<u64>, Rect)| {
+    let range = |u: &(Vec<u64>, Rect)| {
         let (lo, hi) = axis_range(&u.1, axis);
+        (lo as f64, hi as f64)
+    };
+    let center = |u: &(Vec<u64>, Rect)| {
+        let (lo, hi) = range(u);
         (lo + hi) * 0.5
     };
     // `sort_by` es estable: el empate conserva el orden del documento.
     units.sort_by(|a, b| center(a).total_cmp(&center(b)));
     let width = |u: &(Vec<u64>, Rect)| {
-        let (lo, hi) = axis_range(&u.1, axis);
+        let (lo, hi) = range(u);
         hi - lo
     };
-    let first_lo = axis_range(&units[0].1, axis).0;
-    let last_hi = axis_range(&units[n - 1].1, axis).1;
-    let free = (last_hi - first_lo) - units.iter().map(width).sum::<f32>();
+    let first_lo = range(&units[0]).0;
+    let last_hi = range(&units[n - 1]).1;
+    let free = (last_hi - first_lo) - units.iter().map(width).sum::<f64>();
     let (c_first, c_last) = (center(&units[0]), center(&units[n - 1]));
+    let eps = move_eps(magnitude(&units));
     let mut cursor = first_lo;
     let mut changed = false;
     for (i, unit) in units.iter().enumerate().take(n - 1).skip(1) {
         let w = width(unit);
         let target_lo = if free >= 0.0 {
             // Huecos iguales, colocando en secuencia desde el inicio de la primera.
-            cursor += width(&units[i - 1]) + free / (n - 1) as f32;
+            cursor += width(&units[i - 1]) + free / (n - 1) as f64;
             cursor
         } else {
-            c_first + (c_last - c_first) * i as f32 / (n - 1) as f32 - w * 0.5
+            c_first + (c_last - c_first) * i as f64 / (n - 1) as f64 - w * 0.5
         };
-        let d = target_lo - axis_range(&unit.1, axis).0;
-        if d.abs() > MOVE_EPS {
-            translate(doc, &unit.0, axis_vec(axis, d));
+        let d = target_lo - range(unit).0;
+        if d.abs() > eps {
+            translate(doc, &unit.0, axis_vec(axis, d as f32));
             changed = true;
         }
     }
@@ -1139,5 +1159,52 @@ mod tests {
         assert!(step > 0.0);
         assert!(((cs[2] - cs[1]) - step).abs() < 1e-3 && ((cs[3] - cs[2]) - step).abs() < 1e-3);
         assert!(!distribute(&mut d, &ids, Axis::Horizontal));
+    }
+
+    #[test]
+    fn align_and_distribute_are_idempotent_at_large_coordinates() {
+        // Pseudoaleatorio determinista (LCG): coordenadas ~5000, anchos variados y 0.
+        let mut seed = 12345u64;
+        let mut next = |lo: f32, hi: f32| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            lo + (hi - lo) * ((seed >> 40) as f32 / (1u64 << 24) as f32)
+        };
+        for case in 0..200 {
+            let n = 3 + case % 5;
+            let specs: Vec<_> = (0..n)
+                .map(|_| {
+                    let w = if next(0.0, 1.0) < 0.2 {
+                        0.0
+                    } else {
+                        next(0.1, 300.0)
+                    };
+                    let h = if next(0.0, 1.0) < 0.2 {
+                        0.0
+                    } else {
+                        next(0.1, 300.0)
+                    };
+                    (next(4000.0, 6000.0), next(4000.0, 6000.0), w, h)
+                })
+                .collect();
+            for axis in [Axis::Horizontal, Axis::Vertical] {
+                let (mut d, ids) = rects(&specs);
+                distribute(&mut d, &ids, axis);
+                assert!(!distribute(&mut d, &ids, axis), "caso {case} {axis:?}");
+            }
+            for how in [
+                Align::Left,
+                Align::CenterH,
+                Align::Right,
+                Align::Top,
+                Align::CenterV,
+                Align::Bottom,
+            ] {
+                let (mut d, ids) = rects(&specs);
+                align(&mut d, &ids, how);
+                assert!(!align(&mut d, &ids, how), "caso {case} {how:?}");
+            }
+        }
     }
 }
