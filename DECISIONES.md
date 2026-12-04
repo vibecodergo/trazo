@@ -99,3 +99,17 @@ que es **hipótesis**.
 ## D9. Plugins solicitados (ECC, PONYTAIL, GRAPHIFY)
 - No están instalados en la cuenta ni existen en el catálogo de plugins consultado
   (`ListPlugins` vacío; `SearchPlugins` sin resultados). Se trabajó sin ellos.
+
+## D10. Semántica del núcleo (fases 1–4, decididas por el Desarrollador)
+
+1. **Regla non-zero en todas partes**: hit-test, render (`FillRule::Winding`) y SVG (por defecto) coinciden.
+2. **Rutas abiertas con relleno se rellenan** (cierre implícito, como SVG y tiny-skia); el hit-test las trata como polígono. Lo que se ve, exporta y selecciona coincide. Las líneas nunca se rellenan.
+3. **JSON**: color como cadena hex `#rrggbb[aa]`; `ShapeKind` etiquetado con `"type"`; `visible`, `locked`, `name`, `c_in`, `c_out` tienen valores por defecto al leer.
+4. **Formas bloqueadas**: no se mueven ni escalan (`translate`, `scale_to_bounds`, `set_position`, `set_size`). Sí se pueden borrar, duplicar, reordenar, ocultar y renombrar desde el panel de capas. En el lienzo no son seleccionables.
+5. **Escalado**: el grosor de trazo no se escala. Un eje de tamaño 0 solo se traslada.
+6. **Tiradores**: cruzar el ancla voltea la forma (resultado normalizado); Mayús mantiene proporción.
+7. **Nombres automáticos con el id global** ("Rectángulo 1", "Elipse 2"…). `next_id` empieza en 1.
+8. **Validación al cargar**: rechaza ids duplicados o 0, grosores negativos/no finitos, coordenadas no finitas, mesa ≤ 0, `schema_version` ausente/0/mayor que la soportada. Repara `next_id` y rectángulos invertidos.
+9. **Render**: el fondo se pinta solo en la mesa de trabajo; pixmaps acotados a [1, 16384] px por lado.
+10. **SVG**: números a 3 decimales; `id="shape-<id>"` y `data-name` escapado; grosor 0 = sin trazo (también en render).
+11. **Aplanado de Bézier** con cota (3/4)·|segunda diferencia|/n², entre 1 y 1000 segmentos.
