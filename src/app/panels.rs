@@ -14,6 +14,8 @@ pub struct LayersState {
     /// Forma que se está renombrando y texto provisional.
     pub renaming: Option<(u64, String)>,
     pub focus_pending: bool,
+    /// Texto de la búsqueda por nombre (filtra solo la lista; no es del documento).
+    pub filter: String,
     /// Rects de los controles del último frame (para pruebas sin ventana).
     pub rects: Vec<(String, egui::Rect)>,
 }
@@ -104,17 +106,42 @@ fn layers(app: &mut TrazoApp, ui: &mut egui::Ui) {
         return;
     }
 
-    // Lista virtualizada: solo se maquetan las filas visibles.
+    search_field(app, ui);
+
+    // Índices (en `doc.shapes`) de las filas a mostrar, de arriba abajo: la fila 0 es
+    // la forma de más arriba (la última del documento). Sin filtro es la lista
+    // completa; con filtro, solo los nombres que contienen el texto.
+    let needle = app.layers.filter.trim().to_lowercase();
     let n = app.doc.shapes.len();
+    let matches: Option<Vec<usize>> = if needle.is_empty() {
+        None
+    } else {
+        Some(
+            (0..n)
+                .rev()
+                .filter(|&i| name_matches(&app.doc.shapes[i].name, &needle))
+                .collect(),
+        )
+    };
+    let count = matches.as_ref().map_or(n, Vec::len);
+    if count == 0 {
+        ui.label(RichText::new("Ninguna capa coincide con la búsqueda.").color(theme::TEXT_DIM));
+        return;
+    }
+
+    // Lista virtualizada: solo se maquetan las filas visibles.
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 1.0;
         egui::ScrollArea::vertical()
             .id_salt("layers_scroll")
             .auto_shrink([false, false])
-            .show_rows(ui, LAYER_ROW_H, n, |ui, range| {
+            .show_rows(ui, LAYER_ROW_H, count, |ui, range| {
                 for row in range {
-                    // La fila 0 es la forma de más arriba (última del documento).
-                    let Some(s) = app.doc.shapes.get(n - 1 - row) else {
+                    let idx = match &matches {
+                        Some(m) => m[row],
+                        None => n - 1 - row,
+                    };
+                    let Some(s) = app.doc.shapes.get(idx) else {
                         continue;
                     };
                     let (id, name, visible, locked) = (s.id, s.name.clone(), s.visible, s.locked);
@@ -126,6 +153,39 @@ fn layers(app: &mut TrazoApp, ui: &mut egui::Ui) {
 }
 
 const LAYER_ROW_H: f32 = 24.0;
+
+/// `needle` ya viene recortado y en minúsculas; compara sin distinguir mayúsculas.
+fn name_matches(name: &str, needle: &str) -> bool {
+    name.to_lowercase().contains(needle)
+}
+
+/// Campo de búsqueda sobre la lista de Capas, con un botón para limpiarlo que solo
+/// existe mientras hay texto. No toca el documento ni el historial.
+fn search_field(app: &mut TrazoApp, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        let has_text = !app.layers.filter.is_empty();
+        let clear_w = if has_text {
+            22.0 + ui.spacing().item_spacing.x
+        } else {
+            0.0
+        };
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut app.layers.filter)
+                .hint_text("Buscar capa por nombre")
+                .desired_width((ui.available_width() - clear_w).max(40.0))
+                .margin(egui::vec2(4.0, 2.0)),
+        );
+        app.layers.mark("search".into(), r.rect);
+        if has_text {
+            let c = icons::icon_button(ui, Icon::Close, false, 22.0, "Borrar búsqueda");
+            app.layers.mark("search:clear".into(), c.rect);
+            if c.clicked() {
+                app.layers.filter.clear();
+            }
+        }
+    });
+    ui.add_space(4.0);
+}
 
 fn layer_row(
     app: &mut TrazoApp,

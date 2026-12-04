@@ -90,7 +90,7 @@ es (0,0)-(width,height).
   `scale_to_bounds(doc, ids, old_bounds, new_bounds)`, `resize_with_handle(old_bounds,
   handle, world_pt, keep_ratio) -> Rect`, `delete`, `duplicate(doc, ids, offset) ->
   Vec<u64>`, `bring_forward`, `send_backward`, `bring_to_front`, `send_to_back`,
-  `set_visible`, `set_locked`, `rename`, `set_position`, `set_size`,
+  `set_visible`, `set_locked`, `rename`, `set_position`, `set_size`, `flip(doc, ids, Axis) -> bool` (D18),
   `selection_bounds(doc, ids) -> Option<Rect>`.
 - **`history.rs`**: `History` por instantáneas completas del `Document`
   (`DEFAULT_LIMIT = 200`). `record(&before)` guarda el estado **anterior** a la
@@ -130,7 +130,8 @@ es (0,0)-(width,height).
 - **`canvas.rs`**: lienzo. `show(app, ui)`, `finish_pen(app, closed)`, `pen_escape(app)`;
   `CanvasState` con el enum privado `Gesture { None, Pan, Create, Move, Resize,
   Marquee }`, el estado de la ruta en curso (`PenState`) y la textura/caché de render.
-- **`panels.rs`**: `side_panel(app, ui)` con Capas y Propiedades; `LayersState`.
+- **`panels.rs`**: `side_panel(app, ui)` con Capas (con campo de búsqueda por nombre,
+  `LayersState.filter`, D19) y Propiedades; `LayersState`.
 - **`dialogs.rs`**: diálogo propio de ruta (`Dialog`, `DialogKind`, `DialogResult`,
   `AfterDiscard`, `show(ctx, &mut Dialog)`, `with_extension`).
 - **`icons.rs`**: `enum Icon`, `paint_icon(painter, rect, icon, color)`, `icon_button`,

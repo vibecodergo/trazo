@@ -123,6 +123,10 @@ Comandos ejecutados tras cada punto (Linux, Xvfb); el detalle de cada decisión 
   +4 de interfaz); `cargo clippy --all-targets` → 0 avisos; `--capturas` → `CAPTURAS OK
   ... 16-voltear-horizontal.png` (`14-menu-objeto.png` regenerada con las dos entradas
   nuevas).
+- **Punto 3, búsqueda de capas (D19)**: `cargo test` → 207 pasadas, 0 fallidas (+5 de
+  interfaz); `cargo clippy --all-targets` → 0 avisos; `--capturas` → `CAPTURAS OK ...
+  17-busqueda-de-capas.png`. Todas las capturas se regeneraron porque el panel Capas
+  tiene ahora el campo de búsqueda.
 
 ## Qué no está implementado
 

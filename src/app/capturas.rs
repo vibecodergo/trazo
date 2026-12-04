@@ -602,6 +602,20 @@ fn script() -> VecDeque<Step> {
         v.extend(shot("16-voltear-horizontal.png"));
         v
     }));
+
+    // 17 Búsqueda de capas: se escribe «ca» en el campo con eventos de texto reales.
+    q.push(act(|app| {
+        load(app, document(), true);
+        vec![Step::Wait(0.4)]
+    }));
+    q.push(act(|app| {
+        let mut v = click(rect_of(app, "search").center());
+        v.push(Step::Frames(2));
+        v.push(Step::Ev(vec![Event::Text("ca".into())]));
+        v.push(Step::Frames(3));
+        v.extend(shot("17-busqueda-de-capas.png"));
+        v
+    }));
     q.into()
 }
 

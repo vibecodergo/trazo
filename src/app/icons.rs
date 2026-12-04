@@ -21,6 +21,7 @@ pub enum Icon {
     Down,
     ToFront,
     ToBack,
+    Close,
 }
 
 /// Dibuja `icon` dentro de `rect` con el color dado.
@@ -130,6 +131,10 @@ pub fn paint_icon(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color3
                 (p(0.25, 0.38), p(0.5, 0.64), p(0.75, 0.38))
             };
             painter.add(Shape::line(vec![a, b, c], st));
+        }
+        Icon::Close => {
+            painter.line_segment([p(0.28, 0.28), p(0.72, 0.72)], st);
+            painter.line_segment([p(0.72, 0.28), p(0.28, 0.72)], st);
         }
         Icon::ToFront | Icon::ToBack => {
             let up = icon == Icon::ToFront;

@@ -1325,3 +1325,125 @@ fn flip_shortcuts_ignored_with_text_field_focus_and_dont_switch_tools() {
     assert_eq!(h.app.doc, before);
     assert!(h.app.history.undo.is_empty());
 }
+
+fn has_row(h: &Harness, id: u64) -> bool {
+    h.app.layers.rect_of(&format!("row:{id}")).is_some()
+}
+
+fn focus_search(h: &mut Harness) {
+    let p = h.rect("search").center();
+    h.click_at(p);
+    h.frames(2);
+    assert!(h.ctx.egui_wants_keyboard_input());
+}
+
+#[test]
+fn layer_search_filters_rows_case_insensitively_without_touching_document() {
+    let (d, [a, b, c]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a];
+    let before = h.app.doc.clone();
+    assert!(h.app.layers.rect_of("search:clear").is_none());
+    focus_search(&mut h);
+    h.type_text("ELIP");
+    h.frames(2);
+    assert_eq!(h.app.layers.filter, "ELIP");
+    assert!(has_row(&h, b) && !has_row(&h, a) && !has_row(&h, c));
+    assert!(h.app.layers.rect_of("search:clear").is_some());
+    // Subcadena con tilde y minúsculas.
+    h.app.layers.filter = "ángulo".into();
+    h.frames(2);
+    assert!(has_row(&h, a) && !has_row(&h, b) && !has_row(&h, c));
+    // Sin coincidencias: ninguna fila y el mensaje; la selección no cambia.
+    h.app.layers.filter = "zzz".into();
+    h.frames(2);
+    assert!(!has_row(&h, a) && !has_row(&h, b) && !has_row(&h, c));
+    assert_eq!(h.app.selection, vec![a]);
+    assert_eq!(h.app.doc, before);
+    assert!(h.app.history.undo.is_empty());
+}
+
+#[test]
+fn layer_search_clear_button_restores_the_list() {
+    let (d, [a, b, c]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.layers.filter = "elip".into();
+    h.frames(2);
+    assert!(!has_row(&h, a));
+    let p = h.rect("search:clear").center();
+    h.click_at(p);
+    h.frames(2);
+    assert!(h.app.layers.filter.is_empty());
+    assert!(has_row(&h, a) && has_row(&h, b) && has_row(&h, c));
+    assert!(h.app.layers.rect_of("search:clear").is_none());
+}
+
+#[test]
+fn layer_search_filtered_rows_still_select_and_keep_order() {
+    let mut d = Document::new();
+    let ids: Vec<u64> = (0..4)
+        .map(|i| {
+            let id = d.add(
+                ShapeKind::Rect {
+                    rect: Rect::from_xywh(i as f32 * 10.0, 0.0, 5.0, 5.0),
+                },
+                Style::default(),
+            );
+            d.get_mut(id).unwrap().name = if i % 2 == 0 { "Luna" } else { "Sol" }.into();
+            id
+        })
+        .collect();
+    let mut h = Harness::new(d);
+    h.app.layers.filter = "luna".into();
+    h.frames(2);
+    // De arriba abajo: la forma 2 antes que la 0.
+    assert!(h.rect(&format!("row:{}", ids[2])).min.y < h.rect(&format!("row:{}", ids[0])).min.y);
+    let p = h.rect(&format!("row:{}", ids[0])).right_center() - egui::vec2(20.0, 0.0);
+    h.click_at(p);
+    assert_eq!(h.app.selection, vec![ids[0]]);
+}
+
+#[test]
+fn layer_search_is_virtualized_with_many_shapes() {
+    let mut d = Document::new();
+    for i in 0..600 {
+        let id = d.add(
+            ShapeKind::Rect {
+                rect: Rect::from_xywh(i as f32, 0.0, 5.0, 5.0),
+            },
+            Style::default(),
+        );
+        d.get_mut(id).unwrap().name = format!("Capa {i}");
+    }
+    let mut h = Harness::new(d);
+    h.app.layers.filter = "capa 5".into();
+    h.frames(2);
+    let rows = h
+        .app
+        .layers
+        .rects
+        .iter()
+        .filter(|(k, _)| k.starts_with("row:"))
+        .count();
+    // «Capa 5», «Capa 50»–«Capa 59» y «Capa 500»–«Capa 599» = 111 coincidencias,
+    // pero solo se maquetan las filas visibles.
+    assert!(rows > 0 && rows < 40, "{rows}");
+}
+
+#[test]
+fn shortcuts_ignored_while_search_field_has_focus() {
+    let (d, [a, ..]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a];
+    focus_search(&mut h);
+    let before = h.app.doc.clone();
+    h.type_text("h");
+    h.key(egui::Key::H, Modifiers::SHIFT);
+    h.key(egui::Key::Delete, Modifiers::NONE);
+    h.key(egui::Key::V, Modifiers::COMMAND | Modifiers::SHIFT);
+    h.key(egui::Key::R, Modifiers::NONE);
+    assert_eq!(h.app.doc, before);
+    assert!(h.app.history.undo.is_empty());
+    assert_eq!(h.app.tool, Tool::Select);
+    assert!(h.app.selection.contains(&a));
+}

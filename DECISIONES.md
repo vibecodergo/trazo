@@ -334,3 +334,28 @@ pruebas inyectan `Event::Key` sintético, no pasan por winit.
 **Hipótesis**: en teclados donde Mayús+H/V produzcan otra tecla lógica, el atajo
 dependerá de la lógica de egui (`consume_key` compara con la tecla lógica); no probado
 en ventana real.
+
+## D19. Búsqueda de capas por nombre (tanda 3, punto 3)
+
+**Verificado en el código de Trazo** (pruebas)
+1. `LayersState.filter: String` (estado de la interfaz, no del documento ni del
+   historial). Campo `TextEdit` encima de la lista; el botón ✕ (nuevo `Icon::Close`,
+   dibujado en código) solo existe mientras hay texto.
+2. Filtro por subcadena sin distinguir mayúsculas (`to_lowercase` de Unicode en ambos
+   lados; el texto se recorta de espacios en los extremos). Sin texto se muestra la
+   lista completa tal cual.
+3. La lista sigue siendo virtualizada (`show_rows`) sobre las filas filtradas: se
+   calcula el vector de índices coincidentes (O(n) por frame solo con filtro activo) y
+   `show_rows` recibe su longitud. Prueba con 600 formas: solo se maquetan las visibles.
+4. La selección no cambia al filtrar (puede haber formas seleccionadas ocultas por el
+   filtro) y los botones de orden de la cabecera siguen actuando sobre ella.
+5. Sin coincidencias se muestra «Ninguna capa coincide con la búsqueda.». Con el
+   documento vacío no hay campo (no hay nada que buscar).
+6. Los atajos ya se ignoran con un campo de texto enfocado (`egui_wants_keyboard_input`);
+   prueba con Mayús+H, Supr, Ctrl+Mayús+V y R con el foco en el campo.
+7. Captura nueva `17-busqueda-de-capas.png`; todas las demás se regeneran porque el
+   panel Capas cambia (el campo aparece siempre que hay formas).
+
+**Hipótesis / limitaciones**: el filtro se conserva al abrir otro documento (no se
+reinicia); si la búsqueda deja fuera una forma y el usuario la selecciona en el lienzo,
+no se ve en la lista hasta borrar el filtro.

@@ -120,6 +120,13 @@ La ventana tiene cinco zonas:
     confirma, Esc cancela).
   - Los botones de la cabecera llevan la selección al fondo, la bajan, la suben o
     la llevan al frente.
+  - El campo «Buscar capa por nombre» filtra la lista por subcadena, sin distinguir
+    mayúsculas; la ✕ de al lado (solo visible con texto) lo borra. Solo cambia lo que
+    se ve en la lista: no modifica el documento, la selección ni el historial, y los
+    botones de la cabecera siguen actuando sobre la selección aunque no se vea.
+    Mientras se escribe en el campo los atajos de teclado no actúan.
+
+    ![Búsqueda de capas](docs/capturas/17-busqueda-de-capas.png)
 - **Propiedades** (derecha, abajo):
   - Con selección: X, Y, ancho y alto, relleno y trazo (color y grosor). Con varias
     formas, la geometría es la del rectángulo común y el estilo se aplica a todas.
