@@ -3,7 +3,7 @@
 Fecha: 2026-12-04. Revisado sobre HEAD `ea6daef`. En el árbol de trabajo había cambios del
 Desarrollador sin confirmar: `tests/common/mod.rs`, `tests/export.rs` y `tests/smoke.rs`, que es nuevo.
 No se modificó nada en `src/` ni en `tests/`. Las mediciones temporales están en
-`/tmp/claude-0/s/188302480086/scratchpad/bench`, un crate aparte con `trazo = { path = "/home/user/trazo" }`.
+un programa de medición temporal fuera del repositorio, un crate aparte con `trazo = { path = ".." }`.
 
 Entorno: 4 núcleos y carga media de alrededor de 5 durante las mediciones, porque otros agentes compilaban
 en paralelo. Los tiempos son, por tanto, pesimistas. Se usó Xvfb con Mesa llvmpipe, es decir,
@@ -172,7 +172,7 @@ Con 1000 formas la interacción va a unos 16-18 fps.
 ### M5 — MENOR: la captura `docs/captura.png` es la del modo de humo
 
 - La barra de estado muestra una ruta interna:
-  «Exportado a /tmp/claude-0/s/188302480086/scratchpad/smoke2/smoke.png (1x)».
+  «Exportado a <directorio temporal>/smoke.png (1x)».
 - El título lleva `*` y se ve «Elipse 2 copia». No es un dato falso, pero no es una captura
   representativa para la documentación. Conviene regenerarla sin el mensaje de exportación.
 
@@ -267,7 +267,7 @@ re-rasterizado completo: unos 60 ms con 1000 formas.
   - Las cifras del README coinciden con las mías dentro del margen de ruido.
 - **M1**: `mod.rs:187-197` confirma la edición pendiente cuando cambia el widget con foco. Con mi bench `hist`, en el que antes salía 1 entrada, la prueba `tests.rs` que cubre el mismo caso da ahora 2 entradas, y un deshacer solo revierte Y.
 - **M2**: `editable_ids` se usa para mover y escalar (`canvas.rs:183-190`, `499-503` y `549`). Escenario D de `regr`: con la forma oculta y la bloqueada en la selección, las dos quedan intactas.
-- **M3**: `mod.rs:560-570`. Con el documento modificado, `WM_DELETE_WINDOW` deja el proceso vivo y muestra «Cambios sin guardar» con los botones «Cancelar» y «Descartar cambios» (captura en `/tmp/claude-0/s/188302480086/scratchpad/close_dialog.png`). Al pulsar «Descartar cambios» el proceso termina, sin salida de error.
+- **M3**: `mod.rs:560-570`. Con el documento modificado, `WM_DELETE_WINDOW` deja el proceso vivo y muestra «Cambios sin guardar» con los botones «Cancelar» y «Descartar cambios» (captura guardada fuera del repositorio). Al pulsar «Descartar cambios» el proceso termina, sin salida de error.
 - **M4**: `ScrollArea::show_rows`. El frame con el ratón en movimiento baja de 3,8 ms a 0,22 ms con 1000 formas.
 - **M5**: la nueva `docs/captura.png` ya no muestra rutas en la barra de estado, porque la captura se toma antes de exportar (`smoke.rs:56-77`). Muestra «Sin título *» y «Elipse 2 copia», el estado real de la prueba de humo; es aceptable.
 - **M6**: las muestras de color llevan un borde `TEXT_DIM` (`panels.rs:509-520`) y el trazo de la demo pasa a `#4d6b3c`. En la captura, la muestra de trazo ya se distingue. La identidad visual se mantiene: tema oscuro, acento matcha, sin gradientes ni sombras.

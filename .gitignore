@@ -3,3 +3,7 @@ target/
 !docs/*.png
 /out/
 !docs/capturas/*.png
+.env
+*.pem
+*.key
+.claude/settings.local.json

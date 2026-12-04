@@ -66,7 +66,7 @@ bajo Xvfb.
 
 | Métrica | Valor |
 |---|---|
-| Binario release (strip, LTO thin) | 9,05 MB |
+| Binario release (strip, LTO thin) | 9,09 MB |
 | RSS máximo | ~133 MB (casi todo de Mesa llvmpipe) |
 | CPU en reposo | 0 ticks en 3 s; 0 tras zoom, paneo y arrastre (sin repintado periódico) |
 | Hilos | 10, ninguno de Trazo: el principal y 9 de Mesa |
@@ -156,8 +156,9 @@ Informes en `docs/evaluacion-nucleo.md` y `docs/revision-supervisor.md`.
 
 ## Entrega
 
-- Repositorio: `/home/user/trazo` (git, rama `master`).
-- Documentación: `README.md`, `PLAN.md`, `DECISIONES.md`, `INFORME.md`.
+- Repositorio: la raíz del repositorio (git, rama `master`).
+- Documentación: `README.md`, `PLAN.md`, `DECISIONES.md`, `INFORME.md`, `CONTINUAR_CON_IA.md`.
+- Licencia: MIT (`LICENSE`).
 - Binario release: `dist/trazo-linux-x86_64`, con su SHA-256 en
   `dist/SHA256SUMS`.
 - Ejemplo: `ejemplos/demo.trazo.json`. Es un documento de ejemplo y está marcado

@@ -241,7 +241,7 @@ cambian.
 | Frame al mover la forma del fondo | — | 6,5 ms | 6,7 ms |
 | Memoria extra del historial lleno (200 instantáneas) | +0 MB | +17 MB | +134 MB |
 
-Otras cifras: binario release de 9,05 MB; RSS máximo de 130 MB en la prueba de humo
+Otras cifras: binario release de 9,09 MB; RSS máximo de 130 MB en la prueba de humo
 (casi todo es Mesa llvmpipe); 0 % de CPU en reposo (eframe solo repinta con
 entrada); ningún hilo propio (los hilos extra son del driver de Mesa).
 
@@ -289,8 +289,11 @@ directamente tras escribir sus resultados, en lugar de cerrar la ventana.
   - `tests.rs`: pruebas de la interfaz sin ventana.
 - `tests/`: pruebas de integración.
 
+## Seguir desarrollando
+
+Para continuar el desarrollo con un asistente de IA (prompt inicial, mapa de la
+arquitectura, reglas, hoja de ruta): [CONTINUAR_CON_IA.md](CONTINUAR_CON_IA.md).
+
 ## Licencia
 
-El proyecto no declara ninguna licencia: no hay archivo `LICENSE` ni campo `license` en
-`Cargo.toml`. Sin licencia, por defecto no se concede permiso de uso, copia ni
-modificación; falta que el autor elija una.
+MIT, ver [LICENSE](LICENSE).
