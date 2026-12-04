@@ -12,6 +12,8 @@ pub mod ops;
 pub mod render;
 pub mod view;
 
+pub mod app;
+
 pub use geom::{Rect, Vec2};
 pub use history::History;
 pub use hit::Handle;

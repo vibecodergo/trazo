@@ -1,0 +1,755 @@
+//! Lienzo: render del documento como textura, navegación y herramientas.
+
+use super::{Tool, TrazoApp, theme};
+use crate::geom::{Rect, Vec2};
+use crate::hit::{self, Handle};
+use crate::model::{PathNode, ShapeKind};
+use crate::view::Camera;
+use crate::{ops, render};
+use eframe::egui;
+use egui::epaint::CubicBezierShape;
+use egui::{
+    Color32, CursorIcon, PointerButton, Pos2, Sense, Stroke, StrokeKind, TextureHandle,
+    TextureOptions,
+};
+
+/// Tolerancia de selección en píxeles de pantalla.
+const HIT_TOL_PX: f32 = 4.0;
+const HANDLE_PX: f32 = 7.0;
+const MIN_DRAG_PX: f32 = 2.0;
+const CLOSE_PATH_PX: f32 = 7.0;
+
+#[derive(Debug, Clone, PartialEq)]
+struct RenderKey {
+    generation: u64,
+    offset: (f32, f32),
+    zoom: f32,
+    size: (u32, u32),
+}
+
+#[derive(Debug, Clone, Default)]
+enum Gesture {
+    #[default]
+    None,
+    Pan,
+    Create {
+        start: Vec2,
+        current: Vec2,
+    },
+    Move {
+        last: Vec2,
+    },
+    Resize {
+        handle: Handle,
+        orig_bounds: Rect,
+        orig: Vec<(u64, ShapeKind)>,
+    },
+    Marquee {
+        start: Pos2,
+        current: Pos2,
+        base: Vec<u64>,
+    },
+}
+
+/// Ruta en construcción con la herramienta Ruta.
+#[derive(Debug, Clone, Default)]
+pub struct PenState {
+    pub nodes: Vec<PathNode>,
+    dragging: bool,
+    press_screen: Pos2,
+}
+
+#[derive(Default)]
+pub struct CanvasState {
+    texture: Option<TextureHandle>,
+    key: Option<RenderKey>,
+    gesture: Gesture,
+    pub pen: Option<PenState>,
+    /// Número de veces que se ha rasterizado el documento (diagnóstico).
+    pub render_count: u64,
+    /// Esquina superior izquierda del lienzo en pantalla (último frame).
+    pub origin: Pos2,
+}
+
+impl CanvasState {
+    pub fn cancel_gesture(&mut self) {
+        self.gesture = Gesture::None;
+    }
+}
+
+fn to_v(p: Pos2) -> Vec2 {
+    Vec2::new(p.x, p.y)
+}
+
+fn to_p(v: Vec2) -> Pos2 {
+    Pos2::new(v.x, v.y)
+}
+
+/// Conversión mundo <-> pantalla para un lienzo con origen `origin`.
+#[derive(Clone, Copy)]
+struct View {
+    origin: Pos2,
+    cam: Camera,
+}
+
+impl View {
+    fn to_screen(self, w: Vec2) -> Pos2 {
+        let s = self.cam.world_to_screen(w);
+        Pos2::new(self.origin.x + s.x, self.origin.y + s.y)
+    }
+    fn to_world(self, p: Pos2) -> Vec2 {
+        self.cam
+            .screen_to_world(Vec2::new(p.x - self.origin.x, p.y - self.origin.y))
+    }
+    fn rect_to_screen(self, r: &Rect) -> egui::Rect {
+        egui::Rect::from_two_pos(self.to_screen(r.min), self.to_screen(r.max))
+    }
+}
+
+fn sign(v: f32) -> f32 {
+    if v < 0.0 { -1.0 } else { 1.0 }
+}
+
+/// Aplica Mayús: cuadrado/círculo para rect/elipse, múltiplos de 45° para línea.
+fn constrain(tool: Tool, start: Vec2, end: Vec2, shift: bool) -> Vec2 {
+    if !shift {
+        return end;
+    }
+    let d = end - start;
+    match tool {
+        Tool::Rect | Tool::Ellipse => {
+            let s = d.x.abs().max(d.y.abs());
+            start + Vec2::new(sign(d.x) * s, sign(d.y) * s)
+        }
+        Tool::Line => {
+            let len = d.length();
+            let step = std::f32::consts::FRAC_PI_4;
+            let ang = (d.y.atan2(d.x) / step).round() * step;
+            start + Vec2::new(ang.cos(), ang.sin()) * len
+        }
+        _ => end,
+    }
+}
+
+fn kind_for(tool: Tool, a: Vec2, b: Vec2) -> Option<ShapeKind> {
+    match tool {
+        Tool::Rect => Some(ShapeKind::Rect {
+            rect: Rect::from_points(a, b),
+        }),
+        Tool::Ellipse => Some(ShapeKind::Ellipse {
+            rect: Rect::from_points(a, b),
+        }),
+        Tool::Line => Some(ShapeKind::Line { a, b }),
+        _ => None,
+    }
+}
+
+fn handle_cursor(h: Handle) -> CursorIcon {
+    match h {
+        Handle::TopLeft | Handle::BottomRight => CursorIcon::ResizeNwSe,
+        Handle::TopRight | Handle::BottomLeft => CursorIcon::ResizeNeSw,
+        Handle::Top | Handle::Bottom => CursorIcon::ResizeVertical,
+        Handle::Left | Handle::Right => CursorIcon::ResizeHorizontal,
+    }
+}
+
+/// Bbox de la parte editable de la selección (visible y no bloqueada).
+fn editable_bounds(app: &TrazoApp) -> Option<Rect> {
+    let ids: Vec<u64> = app
+        .selection
+        .iter()
+        .copied()
+        .filter(|id| app.doc.get(*id).is_some_and(|s| s.visible && !s.locked))
+        .collect();
+    ops::selection_bounds(&app.doc, &ids)
+}
+
+fn screen_handle_hit(view: &View, bounds: &Rect, p: Pos2) -> Option<Handle> {
+    let sb = view.rect_to_screen(bounds);
+    let r = Rect::from_points(to_v(sb.min), to_v(sb.max));
+    hit::hit_handle(&r, to_v(p), HANDLE_PX * 0.5 + 2.0)
+}
+
+pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
+    let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+    if rect.width() < 1.0 || rect.height() < 1.0 {
+        return;
+    }
+    if !app.camera_ready {
+        app.camera.fit(
+            &app.doc.artboard(),
+            Vec2::new(rect.width(), rect.height()),
+            48.0,
+        );
+        app.camera_ready = true;
+    }
+
+    let ctx = ui.ctx().clone();
+    let typing = ctx.egui_wants_keyboard_input();
+    let (space, shift, hover, scroll, zoom_delta) = ui.input(|i| {
+        (
+            !typing && i.key_down(egui::Key::Space),
+            i.modifiers.shift,
+            i.pointer.hover_pos(),
+            i.smooth_scroll_delta().y,
+            i.zoom_delta(),
+        )
+    });
+
+    // --- Navegación: zoom con la rueda centrado en el cursor; paneo.
+    if let Some(h) = hover.filter(|h| rect.contains(*h))
+        && app.dialog.is_none()
+    {
+        let factor = (scroll * 0.0025).exp() * zoom_delta;
+        if (factor - 1.0).abs() > 1e-4 {
+            app.camera
+                .zoom_at(Vec2::new(h.x - rect.min.x, h.y - rect.min.y), factor);
+        }
+    }
+    if resp.dragged_by(PointerButton::Middle) {
+        let d = resp.drag_delta();
+        app.camera.pan(Vec2::new(d.x, d.y));
+    }
+
+    app.canvas.origin = rect.min;
+    let mut view = View {
+        origin: rect.min,
+        cam: app.camera,
+    };
+    app.cursor_world = hover
+        .filter(|h| rect.contains(*h))
+        .map(|h| view.to_world(h));
+
+    // --- Herramientas.
+    if resp.drag_started_by(PointerButton::Primary) && space {
+        app.canvas.gesture = Gesture::Pan;
+    }
+    if matches!(app.canvas.gesture, Gesture::Pan) {
+        if resp.dragged_by(PointerButton::Primary) {
+            let d = resp.drag_delta();
+            app.camera.pan(Vec2::new(d.x, d.y));
+        }
+    } else if !space {
+        match app.tool {
+            Tool::Select => select_tool(app, &resp, &view, shift),
+            Tool::Rect | Tool::Ellipse | Tool::Line => create_tool(app, &resp, &view, shift),
+            Tool::Pen => pen_tool(app, ui, &resp, &view),
+        }
+    }
+    let any_down = ui.input(|i| i.pointer.any_down());
+    if resp.drag_stopped() || (!any_down && !matches!(app.canvas.gesture, Gesture::None)) {
+        finish_gesture(app, &view);
+    }
+    view.cam = app.camera;
+
+    // --- Render del documento (solo si cambió algo).
+    let ppp = ctx.pixels_per_point();
+    let w_px = (rect.width() * ppp).round().max(1.0) as u32;
+    let h_px = (rect.height() * ppp).round().max(1.0) as u32;
+    let key = RenderKey {
+        generation: app.doc_gen,
+        offset: (app.camera.offset.x, app.camera.offset.y),
+        zoom: app.camera.zoom,
+        size: (w_px, h_px),
+    };
+    if app.canvas.key.as_ref() != Some(&key) || app.canvas.texture.is_none() {
+        let cam_px = Camera {
+            offset: app.camera.offset * ppp,
+            zoom: app.camera.zoom * ppp,
+        };
+        let pm = render::render_document(&app.doc, &cam_px, w_px, h_px, true);
+        let image = egui::ColorImage::from_rgba_premultiplied(
+            [pm.width() as usize, pm.height() as usize],
+            pm.data(),
+        );
+        match &mut app.canvas.texture {
+            Some(t) => t.set(image, TextureOptions::NEAREST),
+            None => {
+                app.canvas.texture =
+                    Some(ctx.load_texture("trazo-lienzo", image, TextureOptions::NEAREST))
+            }
+        }
+        app.canvas.key = Some(key);
+        app.canvas.render_count += 1;
+    }
+
+    // --- Pintado.
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0, theme::CANVAS_BG);
+    let board = view.rect_to_screen(&app.doc.artboard());
+    if let Some(tex) = &app.canvas.texture {
+        let size = tex.resolution_vec2() / ppp;
+        let img_rect = egui::Rect::from_min_size(rect.min, size);
+        painter.image(
+            tex.id(),
+            img_rect,
+            egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
+    painter.rect_stroke(
+        board,
+        0,
+        Stroke::new(1.0, Color32::from_rgb(0x3c, 0x42, 0x3e)),
+        StrokeKind::Outside,
+    );
+    painter.text(
+        board.left_top() + egui::vec2(0.0, -6.0),
+        egui::Align2::LEFT_BOTTOM,
+        format!("Mesa  {} × {}", app.doc.width, app.doc.height),
+        egui::FontId::proportional(11.0),
+        theme::TEXT_DIM,
+    );
+    paint_overlays(app, &painter, &view, hover);
+
+    // --- Cursor.
+    if resp.hovered() || resp.dragged() {
+        let icon = if matches!(app.canvas.gesture, Gesture::Pan)
+            || resp.dragged_by(PointerButton::Middle)
+        {
+            CursorIcon::Grabbing
+        } else if space {
+            CursorIcon::Grab
+        } else {
+            match app.tool {
+                Tool::Select => hover_cursor(app, &view, hover),
+                _ => CursorIcon::Crosshair,
+            }
+        };
+        ctx.set_cursor_icon(icon);
+    }
+}
+
+fn hover_cursor(app: &TrazoApp, view: &View, hover: Option<Pos2>) -> CursorIcon {
+    if let Gesture::Resize { handle, .. } = app.canvas.gesture {
+        return handle_cursor(handle);
+    }
+    if matches!(app.canvas.gesture, Gesture::Move { .. }) {
+        return CursorIcon::Move;
+    }
+    let Some(h) = hover else {
+        return CursorIcon::Default;
+    };
+    if let Some(b) = editable_bounds(app)
+        && let Some(handle) = screen_handle_hit(view, &b, h)
+    {
+        return handle_cursor(handle);
+    }
+    let tol = HIT_TOL_PX / view.cam.zoom;
+    match hit::hit_test(&app.doc, view.to_world(h), tol) {
+        Some(id) if app.selection.contains(&id) => CursorIcon::Move,
+        Some(_) => CursorIcon::PointingHand,
+        None => CursorIcon::Default,
+    }
+}
+
+fn press_origin(ui_resp: &egui::Response) -> Option<Pos2> {
+    ui_resp
+        .ctx
+        .input(|i| i.pointer.press_origin())
+        .or(ui_resp.interact_pointer_pos())
+}
+
+fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bool) {
+    let tol = HIT_TOL_PX / view.cam.zoom;
+    if resp.clicked_by(PointerButton::Primary)
+        && let Some(p) = resp.interact_pointer_pos()
+    {
+        match hit::hit_test(&app.doc, view.to_world(p), tol) {
+            Some(id) if shift => {
+                if let Some(i) = app.selection.iter().position(|s| *s == id) {
+                    app.selection.remove(i);
+                } else {
+                    app.selection.push(id);
+                }
+            }
+            Some(id) => app.select_only(id),
+            None if !shift => app.selection.clear(),
+            None => {}
+        }
+    }
+    if resp.drag_started_by(PointerButton::Primary)
+        && let Some(o) = press_origin(resp)
+    {
+        let wo = view.to_world(o);
+        if let Some(b) = editable_bounds(app)
+            && let Some(handle) = screen_handle_hit(view, &b, o)
+        {
+            let orig = app
+                .selection
+                .iter()
+                .filter_map(|id| app.doc.get(*id).map(|s| (*id, s.kind.clone())))
+                .collect();
+            app.canvas.gesture = Gesture::Resize {
+                handle,
+                orig_bounds: b,
+                orig,
+            };
+            return;
+        }
+        match hit::hit_test(&app.doc, wo, tol) {
+            Some(id) => {
+                if !app.selection.contains(&id) {
+                    if shift {
+                        app.selection.push(id);
+                    } else {
+                        app.select_only(id);
+                    }
+                }
+                app.canvas.gesture = Gesture::Move { last: wo };
+            }
+            None => {
+                let base = if shift {
+                    app.selection.clone()
+                } else {
+                    Vec::new()
+                };
+                app.canvas.gesture = Gesture::Marquee {
+                    start: o,
+                    current: o,
+                    base,
+                };
+            }
+        }
+    }
+    if !resp.dragged_by(PointerButton::Primary) {
+        return;
+    }
+    let Some(p) = resp.interact_pointer_pos() else {
+        return;
+    };
+    let wp = view.to_world(p);
+    let gesture = std::mem::take(&mut app.canvas.gesture);
+    app.canvas.gesture = match gesture {
+        Gesture::Move { last } => {
+            let d = wp - last;
+            if d != Vec2::ZERO {
+                let ids = app.selection.clone();
+                ops::translate(app.edit(), &ids, d);
+            }
+            Gesture::Move { last: wp }
+        }
+        Gesture::Resize {
+            handle,
+            orig_bounds,
+            orig,
+        } => {
+            let new_bounds = ops::resize_with_handle(orig_bounds, handle, wp, shift);
+            let ids: Vec<u64> = orig.iter().map(|(id, _)| *id).collect();
+            let doc = app.edit();
+            for (id, kind) in &orig {
+                if let Some(s) = doc.get_mut(*id) {
+                    s.kind = kind.clone();
+                }
+            }
+            ops::scale_to_bounds(doc, &ids, orig_bounds, new_bounds);
+            Gesture::Resize {
+                handle,
+                orig_bounds,
+                orig,
+            }
+        }
+        Gesture::Marquee { start, base, .. } => {
+            let r = Rect::from_points(view.to_world(start), wp);
+            let mut sel = base.clone();
+            for id in hit::marquee_select(&app.doc, r) {
+                if !sel.contains(&id) {
+                    sel.push(id);
+                }
+            }
+            app.selection = sel;
+            Gesture::Marquee {
+                start,
+                current: p,
+                base,
+            }
+        }
+        other => other,
+    };
+}
+
+fn create_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bool) {
+    if resp.drag_started_by(PointerButton::Primary)
+        && let Some(o) = press_origin(resp)
+    {
+        let w = view.to_world(o);
+        app.canvas.gesture = Gesture::Create {
+            start: w,
+            current: w,
+        };
+    }
+    if resp.dragged_by(PointerButton::Primary)
+        && let Some(p) = resp.interact_pointer_pos()
+        && let Gesture::Create { start, .. } = app.canvas.gesture
+    {
+        let end = constrain(app.tool, start, view.to_world(p), shift);
+        app.canvas.gesture = Gesture::Create {
+            start,
+            current: end,
+        };
+    }
+}
+
+fn finish_gesture(app: &mut TrazoApp, view: &View) {
+    let gesture = std::mem::take(&mut app.canvas.gesture);
+    if let Gesture::Create { start, current } = gesture {
+        let a = view.to_screen(start);
+        let b = view.to_screen(current);
+        if a.distance(b) >= MIN_DRAG_PX
+            && let Some(kind) = kind_for(app.tool, start, current)
+        {
+            let mut style = app.new_style;
+            if matches!(kind, ShapeKind::Line { .. }) {
+                style.fill = None;
+            }
+            let id = app.edit().add(kind, style);
+            app.commit_pending();
+            app.select_only(id);
+            app.tool = Tool::Select;
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Ruta
+
+fn pen_tool(app: &mut TrazoApp, ui: &egui::Ui, resp: &egui::Response, view: &View) {
+    let (pressed, down, released, pos) = ui.input(|i| {
+        (
+            i.pointer.primary_pressed(),
+            i.pointer.primary_down(),
+            i.pointer.primary_released(),
+            i.pointer.interact_pos(),
+        )
+    });
+    if pressed
+        && resp.is_pointer_button_down_on()
+        && let Some(p) = pos
+    {
+        let pen = app.canvas.pen.get_or_insert_with(PenState::default);
+        let near_first =
+            pen.nodes.len() >= 2 && view.to_screen(pen.nodes[0].p).distance(p) <= CLOSE_PATH_PX;
+        if near_first {
+            finish_pen(app, true);
+            return;
+        }
+        pen.nodes.push(PathNode::corner(view.to_world(p)));
+        pen.dragging = true;
+        pen.press_screen = p;
+    }
+    if let Some(pen) = &mut app.canvas.pen {
+        if pen.dragging
+            && down
+            && let Some(p) = pos
+            && p.distance(pen.press_screen) > MIN_DRAG_PX
+            && let Some(last) = pen.nodes.last_mut()
+        {
+            let c_out = view.to_world(p);
+            last.c_out = Some(c_out);
+            last.c_in = Some(last.p * 2.0 - c_out);
+        }
+        if released || !down {
+            pen.dragging = false;
+        }
+    }
+    if resp.double_clicked() && app.canvas.pen.is_some() {
+        finish_pen(app, false);
+    }
+}
+
+/// Termina la ruta en curso; si tiene al menos 2 nodos se añade al documento.
+pub fn finish_pen(app: &mut TrazoApp, closed: bool) {
+    let Some(pen) = app.canvas.pen.take() else {
+        return;
+    };
+    // Quita nodos repetidos (p. ej. el segundo clic de un doble clic).
+    let eps = 3.0 / app.camera.zoom;
+    let mut nodes: Vec<PathNode> = Vec::with_capacity(pen.nodes.len());
+    for n in pen.nodes {
+        match nodes.last() {
+            Some(prev) if prev.p.distance(n.p) <= eps => {}
+            _ => nodes.push(n),
+        }
+    }
+    if nodes.len() < 2 {
+        return;
+    }
+    let mut style = app.new_style;
+    if !closed {
+        style.fill = None;
+    }
+    let id = app.edit().add(ShapeKind::Path { nodes, closed }, style);
+    app.commit_pending();
+    app.select_only(id);
+    app.tool = Tool::Select;
+}
+
+/// Esc con la herramienta Ruta: cancela si hay menos de 2 nodos; si no, termina
+/// la ruta abierta.
+pub fn pen_escape(app: &mut TrazoApp) {
+    let n = app.canvas.pen.as_ref().map_or(0, |p| p.nodes.len());
+    if n < 2 {
+        app.canvas.pen = None;
+    } else {
+        finish_pen(app, false);
+    }
+}
+
+// --------------------------------------------------------------- overlays
+
+fn handle_square(painter: &egui::Painter, c: Pos2, fill: Color32) {
+    let r = egui::Rect::from_center_size(c, egui::vec2(HANDLE_PX, HANDLE_PX));
+    painter.rect_filled(r, 1, fill);
+    painter.rect_stroke(r, 1, Stroke::new(1.0, theme::PANEL_BG), StrokeKind::Outside);
+}
+
+fn paint_overlays(app: &TrazoApp, painter: &egui::Painter, view: &View, hover: Option<Pos2>) {
+    let accent = Stroke::new(1.0, theme::ACCENT);
+    let faint = Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.55));
+
+    // Resaltado al pasar por encima (herramienta Seleccionar, sin gesto).
+    if app.tool == Tool::Select
+        && matches!(app.canvas.gesture, Gesture::None)
+        && let Some(h) = hover
+        && painter.clip_rect().contains(h)
+        && let Some(id) = hit::hit_test(&app.doc, view.to_world(h), HIT_TOL_PX / view.cam.zoom)
+        && !app.selection.contains(&id)
+        && let Some(s) = app.doc.get(id)
+    {
+        painter.rect_stroke(
+            view.rect_to_screen(&s.bounds()),
+            0,
+            faint,
+            StrokeKind::Middle,
+        );
+    }
+
+    // Selección.
+    let visible_sel: Vec<&crate::model::Shape> = app
+        .selection
+        .iter()
+        .filter_map(|id| app.doc.get(*id))
+        .filter(|s| s.visible)
+        .collect();
+    if visible_sel.len() > 1 {
+        for s in &visible_sel {
+            painter.rect_stroke(
+                view.rect_to_screen(&s.bounds()),
+                0,
+                faint,
+                StrokeKind::Middle,
+            );
+        }
+    }
+    for s in &visible_sel {
+        if s.locked {
+            painter.rect_stroke(
+                view.rect_to_screen(&s.bounds()),
+                0,
+                Stroke::new(1.0, theme::TEXT_DIM),
+                StrokeKind::Middle,
+            );
+        }
+    }
+    if let Some(b) = editable_bounds(app) {
+        let sb = view.rect_to_screen(&b);
+        painter.rect_stroke(sb, 0, accent, StrokeKind::Middle);
+        if !matches!(app.canvas.gesture, Gesture::Move { .. }) {
+            let r = Rect::from_points(to_v(sb.min), to_v(sb.max));
+            for (_, p) in hit::handle_positions(&r) {
+                handle_square(painter, to_p(p), theme::ACCENT);
+            }
+        }
+    }
+
+    match &app.canvas.gesture {
+        Gesture::Marquee { start, current, .. } => {
+            let r = egui::Rect::from_two_pos(*start, *current);
+            painter.rect_filled(r, 0, theme::ACCENT_FAINT);
+            painter.rect_stroke(r, 0, accent, StrokeKind::Middle);
+        }
+        Gesture::Create { start, current } => {
+            let a = view.to_screen(*start);
+            let b = view.to_screen(*current);
+            let st = Stroke::new(1.5, theme::ACCENT);
+            match app.tool {
+                Tool::Rect => {
+                    painter.rect_stroke(egui::Rect::from_two_pos(a, b), 0, st, StrokeKind::Middle);
+                }
+                Tool::Ellipse => {
+                    let r = egui::Rect::from_two_pos(a, b);
+                    painter.add(egui::Shape::ellipse_stroke(r.center(), r.size() * 0.5, st));
+                }
+                Tool::Line => {
+                    painter.line_segment([a, b], st);
+                }
+                _ => {}
+            }
+            let w = (current.x - start.x).abs();
+            let h = (current.y - start.y).abs();
+            painter.text(
+                b + egui::vec2(10.0, 10.0),
+                egui::Align2::LEFT_TOP,
+                format!("{w:.0} × {h:.0}"),
+                egui::FontId::proportional(11.0),
+                theme::TEXT,
+            );
+        }
+        _ => {}
+    }
+
+    if let Some(pen) = &app.canvas.pen {
+        paint_pen(pen, painter, view, hover);
+    }
+}
+
+fn paint_pen(pen: &PenState, painter: &egui::Painter, view: &View, hover: Option<Pos2>) {
+    let st = Stroke::new(1.5, theme::ACCENT);
+    for s in crate::model::path_segments(&pen.nodes, false) {
+        let pts = [
+            view.to_screen(s[0]),
+            view.to_screen(s[1]),
+            view.to_screen(s[2]),
+            view.to_screen(s[3]),
+        ];
+        painter.add(CubicBezierShape::from_points_stroke(
+            pts,
+            false,
+            Color32::TRANSPARENT,
+            st,
+        ));
+    }
+    if let (Some(last), Some(h)) = (pen.nodes.last(), hover)
+        && !pen.dragging
+        && painter.clip_rect().contains(h)
+    {
+        let a = view.to_screen(last.p);
+        let c = view.to_screen(last.c_out.unwrap_or(last.p));
+        let preview = CubicBezierShape::from_points_stroke(
+            [a, c, h, h],
+            false,
+            Color32::TRANSPARENT,
+            Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.6)),
+        );
+        painter.add(preview);
+    }
+    let handle_st = Stroke::new(1.0, theme::TEXT_DIM);
+    for (i, n) in pen.nodes.iter().enumerate() {
+        let p = view.to_screen(n.p);
+        for c in [n.c_in, n.c_out].into_iter().flatten() {
+            let cp = view.to_screen(c);
+            painter.line_segment([p, cp], handle_st);
+            painter.circle_filled(cp, 2.5, theme::TEXT);
+        }
+        let near =
+            i == 0 && pen.nodes.len() >= 2 && hover.is_some_and(|h| h.distance(p) <= CLOSE_PATH_PX);
+        let size = if near { 10.0 } else { 6.0 };
+        let r = egui::Rect::from_center_size(p, egui::vec2(size, size));
+        let fill = if i == 0 {
+            theme::ACCENT
+        } else {
+            theme::PANEL_BG
+        };
+        painter.rect_filled(r, 1, fill);
+        painter.rect_stroke(r, 1, Stroke::new(1.0, theme::ACCENT), StrokeKind::Middle);
+    }
+}

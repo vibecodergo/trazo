@@ -1,0 +1,474 @@
+//! Pruebas de la interfaz sin ventana: se ejecuta `TrazoApp::show_ui` con un
+//! `egui::Context` y entrada sintética (ratón y teclado).
+
+use super::*;
+use eframe::egui::{Event, Modifiers, PointerButton, Pos2, RawInput};
+
+struct Harness {
+    ctx: egui::Context,
+    app: TrazoApp,
+    time: f64,
+    mods: Modifiers,
+    pos: Pos2,
+}
+
+impl Harness {
+    fn new(doc: Document) -> Self {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let mut h = Harness {
+            ctx,
+            app: TrazoApp::new(doc, None),
+            time: 0.0,
+            mods: Modifiers::NONE,
+            pos: Pos2::ZERO,
+        };
+        h.frames(2);
+        h
+    }
+
+    fn frame(&mut self, mut events: Vec<Event>) {
+        events.insert(0, Event::ModifiersChanged(self.mods));
+        let raw = RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                Pos2::ZERO,
+                egui::vec2(1280.0, 800.0),
+            )),
+            time: Some(self.time),
+            events,
+            ..Default::default()
+        };
+        self.time += 1.0 / 60.0;
+        let app = &mut self.app;
+        let mut out = self.ctx.run_ui(raw, |ui| app.show_ui(ui));
+        out.textures_delta.clear();
+    }
+
+    fn frames(&mut self, n: usize) {
+        for _ in 0..n {
+            self.frame(vec![]);
+        }
+    }
+
+    fn screen(&self, w: Vec2) -> Pos2 {
+        let s = self.app.camera.world_to_screen(w);
+        self.app.canvas.origin + egui::vec2(s.x, s.y)
+    }
+
+    fn button(&mut self, pos: Pos2, pressed: bool) {
+        self.pos = pos;
+        self.frame(vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: self.mods,
+            },
+        ]);
+    }
+
+    fn move_to(&mut self, pos: Pos2) {
+        self.pos = pos;
+        self.frame(vec![Event::PointerMoved(pos)]);
+    }
+
+    /// Arrastre en mundo de `a` a `b` en varios pasos.
+    fn drag_world(&mut self, a: Vec2, b: Vec2) {
+        let (pa, pb) = (self.screen(a), self.screen(b));
+        self.move_to(pa);
+        self.button(pa, true);
+        for i in 1..=6 {
+            self.move_to(pa + (pb - pa) * (i as f32 / 6.0));
+        }
+        self.button(pb, false);
+        self.frames(1);
+    }
+
+    fn click_world(&mut self, w: Vec2) {
+        let p = self.screen(w);
+        self.move_to(p);
+        self.button(p, true);
+        self.button(p, false);
+        self.frames(1);
+        // Separa clics para que no cuenten como doble clic.
+        self.time += 1.0;
+    }
+
+    fn key(&mut self, key: egui::Key, mods: Modifiers) {
+        let ev = |pressed| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: mods,
+        };
+        let old = self.mods;
+        self.mods = mods;
+        self.frame(vec![ev(true)]);
+        self.frame(vec![ev(false)]);
+        self.mods = old;
+        self.frames(1);
+    }
+}
+
+fn one_rect() -> (Document, u64) {
+    let mut d = Document::new();
+    let id = d.add(
+        ShapeKind::Rect {
+            rect: Rect::from_xywh(100.0, 100.0, 200.0, 100.0),
+        },
+        Style::default(),
+    );
+    (d, id)
+}
+
+fn close(a: f32, b: f32, tol: f32) -> bool {
+    (a - b).abs() <= tol
+}
+
+#[test]
+fn create_rect_by_drag_and_undo() {
+    let mut h = Harness::new(Document::new());
+    h.app.set_tool(Tool::Rect);
+    h.drag_world(Vec2::new(100.0, 100.0), Vec2::new(300.0, 200.0));
+    assert_eq!(h.app.doc.shapes.len(), 1);
+    let s = &h.app.doc.shapes[0];
+    let b = s.bounds();
+    let tol = 1.5 / h.app.camera.zoom;
+    assert!(
+        close(b.min.x, 100.0, tol) && close(b.max.x, 300.0, tol) && close(b.max.y, 200.0, tol),
+        "{b:?}"
+    );
+    assert_eq!(h.app.tool, Tool::Select);
+    assert_eq!(h.app.selection, vec![s.id]);
+    assert_eq!(h.app.history.undo.len(), 1);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert!(h.app.doc.shapes.is_empty());
+    assert!(h.app.selection.is_empty());
+    h.key(egui::Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.app.doc.shapes.len(), 1);
+}
+
+#[test]
+fn click_without_drag_creates_nothing() {
+    let mut h = Harness::new(Document::new());
+    h.app.set_tool(Tool::Ellipse);
+    h.click_world(Vec2::new(50.0, 50.0));
+    assert!(h.app.doc.shapes.is_empty());
+    assert!(!h.app.history.can_undo());
+}
+
+#[test]
+fn shift_constrains_square_and_45_degrees() {
+    let mut h = Harness::new(Document::new());
+    h.app.set_tool(Tool::Ellipse);
+    h.mods = Modifiers::SHIFT;
+    h.drag_world(Vec2::new(100.0, 100.0), Vec2::new(300.0, 160.0));
+    let b = h.app.doc.shapes[0].bounds();
+    assert!(close(b.width(), b.height(), 0.01), "{b:?}");
+    h.app.set_tool(Tool::Line);
+    h.drag_world(Vec2::new(100.0, 400.0), Vec2::new(300.0, 420.0));
+    let ShapeKind::Line { a, b } = h.app.doc.shapes[1].kind else {
+        panic!()
+    };
+    assert!(close(a.y, b.y, 0.01), "línea horizontal: {a:?} {b:?}");
+}
+
+#[test]
+fn select_shift_click_and_clear() {
+    let (mut d, a) = one_rect();
+    let b = d.add(
+        ShapeKind::Ellipse {
+            rect: Rect::from_xywh(400.0, 100.0, 100.0, 100.0),
+        },
+        Style::default(),
+    );
+    let mut h = Harness::new(d);
+    h.click_world(Vec2::new(150.0, 150.0));
+    assert_eq!(h.app.selection, vec![a]);
+    h.mods = Modifiers::SHIFT;
+    h.click_world(Vec2::new(450.0, 150.0));
+    assert_eq!(h.app.selection, vec![a, b]);
+    h.click_world(Vec2::new(150.0, 150.0));
+    assert_eq!(h.app.selection, vec![b]);
+    h.mods = Modifiers::NONE;
+    h.click_world(Vec2::new(700.0, 500.0));
+    assert!(h.app.selection.is_empty());
+}
+
+#[test]
+fn move_drag_is_one_history_entry() {
+    let (d, id) = one_rect();
+    let mut h = Harness::new(d);
+    h.drag_world(Vec2::new(150.0, 150.0), Vec2::new(200.0, 180.0));
+    let b = h.app.doc.get(id).unwrap().bounds();
+    let tol = 1.5 / h.app.camera.zoom;
+    assert!(
+        close(b.min.x, 150.0, tol) && close(b.min.y, 130.0, tol),
+        "{b:?}"
+    );
+    assert_eq!(h.app.history.undo.len(), 1);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(
+        h.app.doc.get(id).unwrap().bounds(),
+        Rect::from_xywh(100.0, 100.0, 200.0, 100.0)
+    );
+}
+
+#[test]
+fn resize_with_bottom_right_handle() {
+    let (d, id) = one_rect();
+    let mut h = Harness::new(d);
+    h.click_world(Vec2::new(150.0, 150.0));
+    h.drag_world(Vec2::new(300.0, 200.0), Vec2::new(400.0, 250.0));
+    let b = h.app.doc.get(id).unwrap().bounds();
+    let tol = 1.5 / h.app.camera.zoom;
+    assert!(
+        close(b.min.x, 100.0, 0.01) && close(b.max.x, 400.0, tol) && close(b.max.y, 250.0, tol),
+        "{b:?}"
+    );
+    assert_eq!(h.app.history.undo.len(), 1);
+}
+
+#[test]
+fn marquee_selects() {
+    let (mut d, a) = one_rect();
+    let b = d.add(
+        ShapeKind::Ellipse {
+            rect: Rect::from_xywh(400.0, 100.0, 100.0, 100.0),
+        },
+        Style::default(),
+    );
+    let mut h = Harness::new(d);
+    h.drag_world(Vec2::new(50.0, 50.0), Vec2::new(450.0, 120.0));
+    assert_eq!(h.app.selection, vec![a, b]);
+    assert!(
+        !h.app.history.can_undo(),
+        "una marquesina no modifica el documento"
+    );
+}
+
+#[test]
+fn pen_builds_closed_path() {
+    let mut h = Harness::new(Document::new());
+    h.app.set_tool(Tool::Pen);
+    h.click_world(Vec2::new(100.0, 100.0));
+    h.click_world(Vec2::new(300.0, 100.0));
+    h.drag_world(Vec2::new(200.0, 300.0), Vec2::new(260.0, 300.0)); // nodo suave
+    h.click_world(Vec2::new(100.0, 100.0)); // cierra
+    assert_eq!(h.app.doc.shapes.len(), 1);
+    let ShapeKind::Path { nodes, closed } = &h.app.doc.shapes[0].kind else {
+        panic!()
+    };
+    assert!(*closed);
+    assert_eq!(nodes.len(), 3);
+    assert!(nodes[2].c_out.is_some() && nodes[2].c_in.is_some());
+    let (c_in, c_out, p) = (nodes[2].c_in.unwrap(), nodes[2].c_out.unwrap(), nodes[2].p);
+    assert!(
+        (c_in + c_out - p * 2.0).length() < 0.01,
+        "c_in es el reflejo de c_out"
+    );
+    assert_eq!(h.app.tool, Tool::Select);
+}
+
+#[test]
+fn pen_enter_finishes_and_escape_cancels() {
+    let mut h = Harness::new(Document::new());
+    h.app.set_tool(Tool::Pen);
+    h.click_world(Vec2::new(100.0, 100.0));
+    h.key(egui::Key::Escape, Modifiers::NONE);
+    assert!(h.app.canvas.pen.is_none() && h.app.doc.shapes.is_empty());
+    h.click_world(Vec2::new(100.0, 100.0));
+    h.click_world(Vec2::new(200.0, 150.0));
+    h.key(egui::Key::Enter, Modifiers::NONE);
+    let ShapeKind::Path { nodes, closed } = &h.app.doc.shapes[0].kind else {
+        panic!()
+    };
+    assert!(!*closed && nodes.len() == 2);
+}
+
+#[test]
+fn keyboard_edit_shortcuts() {
+    let (d, id) = one_rect();
+    let mut h = Harness::new(d);
+    h.click_world(Vec2::new(150.0, 150.0));
+    h.key(egui::Key::ArrowRight, Modifiers::NONE);
+    h.key(egui::Key::ArrowDown, Modifiers::SHIFT);
+    assert_eq!(
+        h.app.doc.get(id).unwrap().bounds().min,
+        Vec2::new(101.0, 110.0)
+    );
+    h.key(egui::Key::D, Modifiers::COMMAND);
+    assert_eq!(h.app.doc.shapes.len(), 2);
+    h.key(egui::Key::Delete, Modifiers::NONE);
+    assert_eq!(h.app.doc.shapes.len(), 1);
+    h.key(egui::Key::A, Modifiers::COMMAND);
+    assert_eq!(h.app.selection, vec![id]);
+    h.key(egui::Key::Escape, Modifiers::NONE);
+    assert!(h.app.selection.is_empty());
+    h.key(egui::Key::R, Modifiers::NONE);
+    assert_eq!(h.app.tool, Tool::Rect);
+    // 4 ediciones: flecha, flecha, duplicar, borrar.
+    assert_eq!(h.app.history.undo.len(), 4);
+}
+
+#[test]
+fn renders_only_when_needed() {
+    let (d, _) = one_rect();
+    let mut h = Harness::new(d);
+    h.frames(2);
+    let n = h.app.canvas.render_count;
+    h.frames(5);
+    assert_eq!(
+        h.app.canvas.render_count, n,
+        "sin cambios no se re-rasteriza"
+    );
+    h.key(egui::Key::A, Modifiers::COMMAND);
+    h.key(egui::Key::ArrowLeft, Modifiers::NONE);
+    assert!(h.app.canvas.render_count > n);
+}
+
+#[test]
+fn modified_flag_and_save() {
+    let (d, _) = one_rect();
+    let mut h = Harness::new(d);
+    assert!(!h.app.is_modified());
+    h.key(egui::Key::A, Modifiers::COMMAND);
+    h.key(egui::Key::ArrowLeft, Modifiers::NONE);
+    assert!(h.app.is_modified());
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert!(
+        !h.app.is_modified(),
+        "deshacer hasta el estado guardado lo deja limpio"
+    );
+    let path =
+        std::env::temp_dir().join(format!("trazo-ui-test-{}.trazo.json", std::process::id()));
+    h.key(egui::Key::ArrowLeft, Modifiers::NONE);
+    h.app.save_to(&path).unwrap();
+    assert!(!h.app.is_modified());
+    assert_eq!(crate::io::load(&path).unwrap(), h.app.doc);
+    std::fs::remove_file(&path).ok();
+}
+
+#[test]
+fn pen_double_click_finishes_open_path() {
+    let mut h = Harness::new(Document::new());
+    h.app.set_tool(Tool::Pen);
+    h.click_world(Vec2::new(100.0, 100.0));
+    h.click_world(Vec2::new(200.0, 100.0));
+    let p = h.screen(Vec2::new(300.0, 200.0));
+    h.move_to(p);
+    h.button(p, true);
+    h.button(p, false);
+    h.button(p, true);
+    h.button(p, false);
+    h.frames(1);
+    assert_eq!(h.app.doc.shapes.len(), 1);
+    let ShapeKind::Path { nodes, closed } = &h.app.doc.shapes[0].kind else {
+        panic!()
+    };
+    assert!(!*closed);
+    assert_eq!(
+        nodes.len(),
+        3,
+        "el segundo clic del doble clic no añade nodo"
+    );
+}
+
+#[test]
+fn wheel_zoom_keeps_point_and_space_pans() {
+    let (d, _) = one_rect();
+    let mut h = Harness::new(d);
+    let anchor = Vec2::new(200.0, 150.0);
+    let p = h.screen(anchor);
+    h.move_to(p);
+    let z0 = h.app.camera.zoom;
+    h.frame(vec![Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 120.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    }]);
+    h.frames(30);
+    assert!(h.app.camera.zoom > z0);
+    let back = h.screen(anchor);
+    assert!(back.distance(p) < 0.5, "{back:?} vs {p:?}");
+
+    // Espacio + arrastre desplaza la vista sin tocar el documento.
+    let before = h.app.camera.offset;
+    let space = |pressed| Event::Key {
+        key: egui::Key::Space,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    h.frame(vec![space(true)]);
+    let a = h.screen(Vec2::new(150.0, 150.0));
+    h.button(a, true);
+    for i in 1..=5 {
+        h.move_to(a + egui::vec2(10.0 * i as f32, 0.0));
+    }
+    h.button(a + egui::vec2(50.0, 0.0), false);
+    h.frame(vec![space(false)]);
+    assert!(
+        (h.app.camera.offset.x - before.x - 50.0).abs() < 1.0,
+        "{:?}",
+        h.app.camera.offset
+    );
+    assert!(!h.app.history.can_undo());
+}
+
+#[test]
+fn export_dialog_flow_and_errors() {
+    let (d, _) = one_rect();
+    let mut h = Harness::new(d);
+    h.key(egui::Key::E, Modifiers::COMMAND);
+    assert_eq!(
+        h.app.dialog.as_ref().map(|d| d.kind),
+        Some(dialogs::DialogKind::ExportSvg)
+    );
+    // Ruta en un directorio inexistente: error visible y el diálogo sigue abierto.
+    h.app.dialog.as_mut().unwrap().path = "/no/existe/trazo/x".into();
+    h.frames(1);
+    h.key(egui::Key::Enter, Modifiers::NONE);
+    let dlg = h.app.dialog.as_ref().expect("sigue abierto");
+    assert!(
+        dlg.error
+            .as_ref()
+            .is_some_and(|e| e.contains("no se pudo escribir")),
+        "{:?}",
+        dlg.error
+    );
+
+    let base = std::env::temp_dir().join(format!("trazo-ui-export-{}", std::process::id()));
+    h.app.dialog.as_mut().unwrap().path = base.display().to_string();
+    h.frames(1);
+    h.key(egui::Key::Enter, Modifiers::NONE);
+    assert!(h.app.dialog.is_none());
+    let svg = base.with_extension("svg");
+    assert!(std::fs::read_to_string(&svg).unwrap().contains("<svg"));
+    assert!(h.app.status.text.starts_with("Exportado a"));
+    std::fs::remove_file(svg).ok();
+}
+
+#[test]
+fn new_with_changes_asks_confirmation() {
+    let (d, _) = one_rect();
+    let mut h = Harness::new(d);
+    h.key(egui::Key::A, Modifiers::COMMAND);
+    h.key(egui::Key::Delete, Modifiers::NONE);
+    h.key(egui::Key::N, Modifiers::COMMAND);
+    assert!(matches!(
+        h.app.dialog.as_ref().map(|d| d.kind),
+        Some(dialogs::DialogKind::ConfirmDiscard(_))
+    ));
+    // Con el diálogo abierto los atajos no actúan.
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert!(h.app.doc.shapes.is_empty());
+    h.key(egui::Key::Enter, Modifiers::NONE);
+    assert!(h.app.dialog.is_none());
+    assert!(!h.app.history.can_undo() && !h.app.is_modified());
+}
