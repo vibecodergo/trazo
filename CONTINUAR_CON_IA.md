@@ -49,7 +49,7 @@ Estado: las fases 0 a 8 del `PLAN.md` están hechas, con revisión del superviso
 (`docs/revision-supervisor.md`) y binario de entrega en `dist/`.
 
 Lo que NO hace (ver «No implementado» en el README): editar nodos de una ruta ya
-creada, rotación, portapapeles del sistema (hay uno interno, D15; Ctrl+D también duplica), texto, degradados,
+creada, portapapeles del sistema (hay uno interno, D15; Ctrl+D también duplica), texto, degradados,
 opacidad por forma, efectos, discontinuos y extremos de trazo, guías, rejilla, ajuste,
 booleanas, importar SVG, selector de archivos nativo (hay un
 diálogo propio con campo de ruta, D5), varios documentos, archivos recientes,
@@ -261,20 +261,12 @@ cambio de modelo o esquema, y pruebas.
      curva visualmente: el nodo nuevo cae sobre la curva con `cubic_point`); que no actúe
      sobre formas bloqueadas; `hit_node`; en `app/tests.rs` un arrastre de nodo es una
      sola entrada de historial y se deshace; paridad render/SVG.
-2. **Rotación.** Girar formas respecto a su centro (y luego un tirador de rotación).
-   - Archivos: `src/model.rs`, `src/geom.rs` (rotación de punto/Rect y bbox girado),
-     `src/render.rs` (transformación de la forma), `src/export_svg.rs`
-     (`transform="rotate(...)"` o aplicar a los puntos), `src/hit.rs` (llevar el punto al
-     espacio local de la forma), `src/ops.rs` (`rotate`), `src/app/canvas.rs` (tirador y
-     `Gesture::Rotate`), `panels.rs` (campo de ángulo), `src/io.rs`.
-   - Modelo/esquema: añadir `rotation: f32` (radianes o grados, decidirlo y anotarlo
-     en DECISIONES.md) a `Shape`, con `#[serde(default)]`. Como cambia la semántica de
-     `bounds`, subir **`SCHEMA_VERSION` a 2** con migración desde la 1 (rotación 0) en
-     `io::from_json`, fixture v1 en `tests/fixtures/` y prueba de que se abre y migra;
-     validar que sea finito en `validate_and_repair`.
-   - Pruebas: render y hit-test coinciden con la forma girada (misma regla non-zero);
-     rotación de 90° de un rectángulo intercambia ancho/alto del bbox; SVG y PNG
-     equivalentes; escalar una forma girada; bloqueadas no rotan; undo de un gesto.
+2. **Rotación** (hecho, D20): `ops::rotate(doc, ids, center, radians)` gira los puntos
+   (no se guarda ningún ángulo, sin cambio de esquema); `Rect`/`Ellipse` con múltiplos de
+   90° siguen siéndolo y con otros ángulos pasan a `Path`; `ops::rotation_angle` (con
+   pasos de 15°), `Gesture::Rotate` y el tirador circular en `canvas.rs`,
+   `Action::Rotate90(bool)` en el menú «Objeto» (Ctrl+R / Ctrl+Mayús+R). Pendiente: un
+   campo de ángulo en Propiedades.
 3. **Grupos** (hecho, D14: modelo plano de un nivel con `Shape.group`, SVG con
    `data-group`, schema 2). Trabajo futuro: **grupos anidados** (un grupo dentro de otro,
    probablemente `ShapeKind::Group` o `parent`), SVG con `<g>` (hoy no se usa para no
@@ -290,7 +282,7 @@ cambio de modelo o esquema, y pruebas.
    `portapapeles-sistema` (`eframe/clipboard`).
 5. **Alinear y distribuir** (hecho, D16): `ops::{align, distribute}` con unidades (grupo =
    una unidad), `Action::Align(ops::Align)`/`Action::Distribute(ops::Axis)` y menú
-   «Objeto». Siguientes en la hoja de ruta: guías, ajuste (snap) y rotación.
+   «Objeto». Siguientes en la hoja de ruta: guías y ajuste (snap).
 6. **Rejilla y ajuste (snap).** Rejilla visible opcional y ajuste al mover, escalar y
    dibujar.
    - Archivos: `src/app/mod.rs` (estado `grid_size`, `snap`), `src/app/canvas.rs`

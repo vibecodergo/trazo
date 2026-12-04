@@ -1447,3 +1447,252 @@ fn shortcuts_ignored_while_search_field_has_focus() {
     assert_eq!(h.app.tool, Tool::Select);
     assert!(h.app.selection.contains(&a));
 }
+
+// ------------------------------------------------------------------ rotación
+
+/// Posición en pantalla del tirador de giro de la selección `ids`.
+fn rotate_handle(h: &Harness, ids: &[u64]) -> Pos2 {
+    let b = ops::movable_bounds(&h.app.doc, ids).unwrap();
+    h.screen(Vec2::new(b.center().x, b.min.y)) - egui::vec2(0.0, 24.0)
+}
+
+/// Arrastra el tirador hasta `to` en 6 pasos y suelta.
+fn drag_rotate(h: &mut Harness, from: Pos2, to: Pos2) {
+    h.move_to(from);
+    h.button(from, true);
+    for i in 1..=6 {
+        h.move_to(from + (to - from) * (i as f32 / 6.0));
+    }
+    h.button(to, false);
+    h.frames(1);
+}
+
+#[test]
+fn rotate_handle_drag_90_swaps_size_one_entry_and_undoes() {
+    let (d, id) = one_rect();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![id];
+    h.frames(2);
+    let before = h.app.doc.clone();
+    let from = rotate_handle(&h, &[id]);
+    // Centro (200, 150) del rectángulo; a su derecha = 90° a derechas.
+    let to = h.screen(Vec2::new(300.0, 150.0));
+    h.move_to(from);
+    h.button(from, true);
+    for i in 1..=6 {
+        h.move_to(from + (to - from) * (i as f32 / 6.0));
+    }
+    // Durante el giro se usa la caché de capas, como mover y escalar.
+    assert!(h.app.canvas.layer_cache.is_some());
+    h.button(to, false);
+    h.frames(2);
+    assert!(h.app.canvas.layer_cache.is_none());
+    let s = h.app.doc.get(id).unwrap();
+    assert!(matches!(s.kind, ShapeKind::Rect { .. }));
+    let b = s.bounds();
+    assert!(
+        close(b.width(), 100.0, 0.01) && close(b.height(), 200.0, 0.01),
+        "{b:?}"
+    );
+    assert!(close(b.center().x, 200.0, 0.01) && close(b.center().y, 150.0, 0.01));
+    assert_eq!(h.app.history.undo.len(), 1);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.doc, before);
+    h.key(egui::Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert!(close(
+        h.app.doc.get(id).unwrap().bounds().width(),
+        100.0,
+        0.01
+    ));
+}
+
+#[test]
+fn rotate_handle_free_drag_converts_to_path_and_returns_to_rect_on_undo() {
+    let (d, id) = one_rect();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![id];
+    h.frames(2);
+    let from = rotate_handle(&h, &[id]);
+    let c = h.screen(Vec2::new(200.0, 150.0));
+    let r = from.distance(c);
+    let a = 40f32.to_radians();
+    let to = c + egui::vec2(r * a.sin(), -r * a.cos());
+    drag_rotate(&mut h, from, to);
+    assert!(matches!(
+        h.app.doc.get(id).unwrap().kind,
+        ShapeKind::Path { closed: true, .. }
+    ));
+    assert_eq!(h.app.history.undo.len(), 1);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert!(matches!(
+        h.app.doc.get(id).unwrap().kind,
+        ShapeKind::Rect { .. }
+    ));
+}
+
+#[test]
+fn rotate_handle_shift_snaps_to_15_degrees() {
+    let (d, id) = one_rect();
+    let original = d.clone();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![id];
+    h.frames(2);
+    let from = rotate_handle(&h, &[id]);
+    let c = h.screen(Vec2::new(200.0, 150.0));
+    let r = from.distance(c);
+    let a = 20f32.to_radians();
+    let to = c + egui::vec2(r * a.sin(), -r * a.cos());
+    h.mods = Modifiers::SHIFT;
+    drag_rotate(&mut h, from, to);
+    h.mods = Modifiers::NONE;
+    let mut expected = original;
+    ops::rotate(
+        &mut expected,
+        &[id],
+        Vec2::new(200.0, 150.0),
+        15f32.to_radians(),
+    );
+    let (got, want) = (
+        h.app.doc.get(id).unwrap().kind.all_points(),
+        expected.get(id).unwrap().kind.all_points(),
+    );
+    for (p, q) in got.iter().zip(&want) {
+        assert!(p.distance(*q) < 0.05, "{p:?} {q:?}");
+    }
+}
+
+#[test]
+fn rotate_handle_leaves_locked_shapes_untouched() {
+    let (d, [a, b, _]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.doc.get_mut(b).unwrap().locked = true;
+    h.app.selection = vec![a, b];
+    h.frames(2);
+    let locked_before = h.app.doc.get(b).unwrap().clone();
+    let from = rotate_handle(&h, &[a]);
+    let c = h.screen(ops::movable_bounds(&h.app.doc, &[a]).unwrap().center());
+    let (r, ang) = (from.distance(c), 30f32.to_radians());
+    let to = c + egui::vec2(r * ang.sin(), -r * ang.cos());
+    drag_rotate(&mut h, from, to);
+    assert_eq!(*h.app.doc.get(b).unwrap(), locked_before);
+    assert!(matches!(
+        h.app.doc.get(a).unwrap().kind,
+        ShapeKind::Path { .. }
+    ));
+    assert_eq!(h.app.history.undo.len(), 1);
+}
+
+#[test]
+fn rotate90_shortcuts_menu_actions_and_undo() {
+    let (d, id) = one_rect();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![id];
+    let before = h.app.doc.clone();
+    h.key(egui::Key::R, Modifiers::COMMAND);
+    assert_eq!(h.app.status.text, "Girado 90° a la derecha");
+    let b = h.app.doc.get(id).unwrap().bounds();
+    assert!(close(b.width(), 100.0, 0.01) && close(b.height(), 200.0, 0.01));
+    assert_eq!(h.app.history.undo.len(), 1);
+    h.key(egui::Key::R, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.app.status.text, "Girado 90° a la izquierda");
+    assert_eq!(h.app.history.undo.len(), 2);
+    for (p, q) in h
+        .app
+        .doc
+        .get(id)
+        .unwrap()
+        .kind
+        .all_points()
+        .iter()
+        .zip(before.get(id).unwrap().kind.all_points())
+    {
+        assert!(p.distance(q) < 1e-3);
+    }
+    // Cuatro giros a la derecha = identidad (con tolerancia), cuatro entradas.
+    for _ in 0..4 {
+        h.app.run_action(Action::Rotate90(true));
+    }
+    assert_eq!(h.app.history.undo.len(), 6);
+    for (p, q) in h
+        .app
+        .doc
+        .get(id)
+        .unwrap()
+        .kind
+        .all_points()
+        .iter()
+        .zip(before.get(id).unwrap().kind.all_points())
+    {
+        assert!(p.distance(q) < 1e-3);
+    }
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.history.undo.len(), 5);
+}
+
+#[test]
+fn rotate90_ignores_locked_and_empty_selection_and_text_focus() {
+    let (d, [a, ..]) = three_shapes();
+    let mut h = Harness::new(d);
+    let before = h.app.doc.clone();
+    h.app.run_action(Action::Rotate90(true));
+    assert!(h.app.history.undo.is_empty());
+    h.app.doc.get_mut(a).unwrap().locked = true;
+    h.app.selection = vec![a];
+    assert!(!h.app.can_rotate());
+    h.app.run_action(Action::Rotate90(true));
+    assert!(h.app.history.undo.is_empty());
+    h.app.doc.get_mut(a).unwrap().locked = false;
+    // Solo oculta: tampoco se gira (D12.4).
+    h.app.doc.get_mut(a).unwrap().visible = false;
+    assert!(!h.app.can_rotate());
+    h.app.run_action(Action::Rotate90(false));
+    assert!(h.app.history.undo.is_empty());
+    h.app.doc.get_mut(a).unwrap().visible = true;
+    assert!(h.app.can_rotate());
+    h.app.selection = vec![a];
+    h.app.layers.renaming = Some((a, "x".to_string()));
+    h.app.layers.focus_pending = true;
+    h.frames(4);
+    h.key(egui::Key::R, Modifiers::COMMAND);
+    h.key(egui::Key::R, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.app.doc, before);
+    assert!(h.app.history.undo.is_empty());
+}
+
+#[test]
+fn rotate_handle_does_not_rerasterize_with_1000_shapes() {
+    let mut d = Document::new();
+    for i in 0..1000 {
+        d.add(
+            ShapeKind::Rect {
+                rect: Rect::from_xywh((i % 40) as f32 * 18.0, (i / 40) as f32 * 18.0, 14.0, 14.0),
+            },
+            Style::default(),
+        );
+    }
+    let target = d.shapes[500].id;
+    let mut h = Harness::new(d);
+    h.app.selection = vec![target];
+    h.frames(3);
+    let n = h.app.canvas.render_count;
+    // El tirador y el contorno son solo trazos del Painter: sin gesto, sin raster.
+    h.frames(10);
+    h.move_to(Pos2::new(600.0, 300.0));
+    h.frames(5);
+    assert_eq!(h.app.canvas.render_count, n);
+    // Mover con la selección (y su tirador): una rasterización por frame con
+    // movimiento y siempre con la caché de capas (solo se redibuja la selección).
+    let b = h.app.doc.get(target).unwrap().bounds().center();
+    let (pa, pb) = (h.screen(b), h.screen(b + Vec2::new(0.0, 60.0)));
+    h.move_to(pa);
+    h.button(pa, true);
+    let n0 = h.app.canvas.render_count;
+    for i in 1..=5 {
+        h.move_to(pa + (pb - pa) * (i as f32 / 5.0));
+        assert!(h.app.canvas.layer_cache.is_some());
+    }
+    assert!(h.app.canvas.render_count - n0 <= 5);
+    h.button(pb, false);
+    h.frames(2);
+    assert_eq!(h.app.history.undo.len(), 1);
+}

@@ -455,6 +455,7 @@ fn script() -> VecDeque<Step> {
     // 07 Panel de propiedades con el selector de color abierto.
     q.push(act(|app| {
         load(app, document(), true);
+        app.layers.filter.clear();
         app.select_only(shape_id(app, "Casa"));
         vec![Step::Wait(0.4)]
     }));
@@ -614,6 +615,27 @@ fn script() -> VecDeque<Step> {
         v.push(Step::Ev(vec![Event::Text("ca".into())]));
         v.push(Step::Frames(3));
         v.extend(shot("17-busqueda-de-capas.png"));
+        v
+    }));
+
+    // 18 Giro con el tirador circular: se arrastra el de «Casa» unos 30° a la derecha
+    // y se captura con el botón aún pulsado (se ve el ángulo).
+    q.push(act(|app| {
+        load(app, document(), true);
+        app.select_only(shape_id(app, "Casa"));
+        vec![Step::Wait(0.4)]
+    }));
+    q.push(act(|app| {
+        let b = app.doc.get(shape_id(app, "Casa")).unwrap().bounds();
+        let c = b.center();
+        let from = world_pos(app, (c.x, b.min.y)) - egui::vec2(0.0, 24.0);
+        let center = world_pos(app, (c.x, c.y));
+        let r = from.distance(center);
+        let a = 30f32.to_radians();
+        let to = center + egui::vec2(r * a.sin(), -r * a.cos());
+        let mut v = drag_hold(from, to);
+        v.extend(shot("18-giro-con-tirador.png"));
+        v.extend(release(to));
         v
     }));
     q.into()

@@ -96,6 +96,8 @@ pub enum Action {
     Distribute(ops::Axis),
     /// Voltear: `Horizontal` espeja izquierda-derecha, `Vertical` arriba-abajo.
     Flip(ops::Axis),
+    /// Girar 90°: `true` a la derecha (sentido horario), `false` a la izquierda.
+    Rotate90(bool),
     SelectAll,
     Escape,
     Enter,
@@ -449,6 +451,11 @@ impl TrazoApp {
         ops::align_unit_count(&self.doc, &self.selection) >= 2
     }
 
+    /// Girar aplica si hay alguna forma seleccionada visible y desbloqueada (D12.4).
+    pub fn can_rotate(&self) -> bool {
+        ops::movable_bounds(&self.doc, &self.selection).is_some()
+    }
+
     /// Voltear aplica si hay alguna forma seleccionada, visible o no, sin bloquear.
     pub fn can_flip(&self) -> bool {
         self.selection
@@ -615,6 +622,20 @@ impl TrazoApp {
                     });
                 }
             }
+            Action::Rotate90(right) => {
+                let ids = self.selection.clone();
+                if let Some(b) = ops::movable_bounds(&self.doc, &ids) {
+                    let quarter = std::f32::consts::FRAC_PI_2;
+                    let angle = if right { quarter } else { -quarter };
+                    ops::rotate(self.edit(), &ids, b.center(), angle);
+                    self.commit_pending();
+                    self.set_status(if right {
+                        "Girado 90° a la derecha"
+                    } else {
+                        "Girado 90° a la izquierda"
+                    });
+                }
+            }
             Action::SelectAll => {
                 self.selection = self
                     .doc
@@ -683,6 +704,10 @@ impl TrazoApp {
             if i.consume_key(cs, Key::V) {
                 out.push(Action::PasteInPlace);
             }
+            // Ctrl+R / Ctrl+Mayús+R: girar 90° a la derecha / a la izquierda.
+            if i.consume_key(cs, Key::R) {
+                out.push(Action::Rotate90(false));
+            }
             if i.consume_key(cs, Key::S) {
                 out.push(Action::SaveAs);
             }
@@ -705,6 +730,7 @@ impl TrazoApp {
                 (Key::D, Action::Duplicate),
                 (Key::G, Action::Group),
                 (Key::A, Action::SelectAll),
+                (Key::R, Action::Rotate90(true)),
                 (Key::Num0, Action::FitView),
             ];
             for (k, a) in pairs {
@@ -922,6 +948,20 @@ impl TrazoApp {
                         .clicked()
                     {
                         actions.push(Action::Flip(axis));
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let can_rotate = self.can_rotate();
+                for (label, sc, right) in [
+                    ("Girar 90° a la derecha", "Ctrl+R", true),
+                    ("Girar 90° a la izquierda", "Ctrl+Mayús+R", false),
+                ] {
+                    if ui
+                        .add_enabled(can_rotate, egui::Button::new(label).shortcut_text(sc))
+                        .clicked()
+                    {
+                        actions.push(Action::Rotate90(right));
                         ui.close();
                     }
                 }

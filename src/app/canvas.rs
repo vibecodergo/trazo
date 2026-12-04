@@ -49,6 +49,14 @@ enum Gesture {
         current: Pos2,
         base: Vec<u64>,
     },
+    /// Giro con el tirador circular: siempre se gira desde la copia inicial.
+    Rotate {
+        center: Vec2,
+        start: Vec2,
+        orig: Vec<(u64, ShapeKind)>,
+        /// Ángulo actual (radianes), solo para mostrarlo.
+        angle: f32,
+    },
 }
 
 /// Ruta en construcción con la herramienta Ruta.
@@ -200,6 +208,20 @@ fn with_group(doc: &crate::model::Document, ids: &[u64]) -> Vec<u64> {
         .into_iter()
         .filter(|id| doc.get(*id).is_some_and(|s| s.visible && !s.locked))
         .collect()
+}
+
+/// Distancia en píxeles entre el borde superior de la selección y el tirador de giro.
+const ROTATE_OFFSET_PX: f32 = 24.0;
+const ROTATE_RADIUS_PX: f32 = 5.0;
+
+/// Posición en pantalla del tirador de giro: centrado encima del borde superior.
+fn rotate_handle_pos(view: &View, bounds: &Rect) -> Pos2 {
+    let sb = view.rect_to_screen(bounds);
+    Pos2::new(sb.center().x, sb.min.y - ROTATE_OFFSET_PX)
+}
+
+fn rotate_handle_hit(view: &View, bounds: &Rect, p: Pos2) -> bool {
+    rotate_handle_pos(view, bounds).distance(p) <= ROTATE_RADIUS_PX + 3.0
 }
 
 fn screen_handle_hit(view: &View, bounds: &Rect, p: Pos2) -> Option<Handle> {
@@ -389,7 +411,7 @@ fn rasterize(app: &mut TrazoApp, cam_px: &Camera, key: &RenderKey) -> tiny_skia:
     let (w, h) = key.size;
     let in_edit_gesture = matches!(
         app.canvas.gesture,
-        Gesture::Move { .. } | Gesture::Resize { .. }
+        Gesture::Move { .. } | Gesture::Resize { .. } | Gesture::Rotate { .. }
     );
     if !in_edit_gesture {
         app.canvas.layer_cache = None;
@@ -457,9 +479,17 @@ fn hover_cursor(app: &TrazoApp, view: &View, hover: Option<Pos2>) -> CursorIcon 
     if matches!(app.canvas.gesture, Gesture::Move { .. }) {
         return CursorIcon::Move;
     }
+    if matches!(app.canvas.gesture, Gesture::Rotate { .. }) {
+        return CursorIcon::Grabbing;
+    }
     let Some(h) = hover else {
         return CursorIcon::Default;
     };
+    if let Some(b) = editable_bounds(app)
+        && rotate_handle_hit(view, &b, h)
+    {
+        return CursorIcon::Grab;
+    }
     if let Some(b) = editable_bounds(app)
         && let Some(handle) = screen_handle_hit(view, &b, h)
     {
@@ -507,6 +537,22 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
         && let Some(o) = press_origin(resp)
     {
         let wo = view.to_world(o);
+        if let Some(b) = editable_bounds(app)
+            && rotate_handle_hit(view, &b, o)
+        {
+            let orig = editable_ids(app)
+                .into_iter()
+                .filter_map(|id| app.doc.get(id).map(|s| (id, s.kind.clone())))
+                .collect();
+            app.canvas.gesture_serial += 1;
+            app.canvas.gesture = Gesture::Rotate {
+                center: b.center(),
+                start: wo,
+                orig,
+                angle: 0.0,
+            };
+            return;
+        }
         if let Some(b) = editable_bounds(app)
             && let Some(handle) = screen_handle_hit(view, &b, o)
         {
@@ -590,6 +636,28 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
                 orig,
             }
         }
+        Gesture::Rotate {
+            center,
+            start,
+            orig,
+            ..
+        } => {
+            let angle = ops::rotation_angle(center, start, wp, shift);
+            let ids: Vec<u64> = orig.iter().map(|(id, _)| *id).collect();
+            let doc = app.edit();
+            for (id, kind) in &orig {
+                if let Some(s) = doc.get_mut(*id) {
+                    s.kind = kind.clone();
+                }
+            }
+            ops::rotate(doc, &ids, center, angle);
+            Gesture::Rotate {
+                center,
+                start,
+                orig,
+                angle,
+            }
+        }
         Gesture::Marquee { start, base, .. } => {
             let r = Rect::from_points(view.to_world(start), wp);
             let mut sel = base.clone();
@@ -634,7 +702,10 @@ fn create_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
 
 fn finish_gesture(app: &mut TrazoApp, view: &View) {
     let gesture = std::mem::take(&mut app.canvas.gesture);
-    if matches!(gesture, Gesture::Move { .. } | Gesture::Resize { .. }) {
+    if matches!(
+        gesture,
+        Gesture::Move { .. } | Gesture::Resize { .. } | Gesture::Rotate { .. }
+    ) {
         // La textura compuesta con la caché difiere del render completo: se invalida
         // para rasterizar de nuevo y se libera la caché de capas.
         app.canvas.key = None;
@@ -810,6 +881,17 @@ fn paint_overlays(app: &TrazoApp, painter: &egui::Painter, view: &View, hover: O
                 handle_square(painter, to_p(p), theme::ACCENT);
             }
         }
+        // Tirador de giro: círculo unido por una línea al borde superior. Solo son
+        // trazos del `Painter`; no fuerza ningún re-rasterizado.
+        if matches!(
+            app.canvas.gesture,
+            Gesture::None | Gesture::Rotate { .. } | Gesture::Marquee { .. }
+        ) {
+            let c = rotate_handle_pos(view, &b);
+            painter.line_segment([egui::pos2(sb.center().x, sb.min.y), c], faint);
+            painter.circle_filled(c, ROTATE_RADIUS_PX, theme::ACCENT);
+            painter.circle_stroke(c, ROTATE_RADIUS_PX, Stroke::new(1.0, theme::PANEL_BG));
+        }
     }
 
     match &app.canvas.gesture {
@@ -844,6 +926,18 @@ fn paint_overlays(app: &TrazoApp, painter: &egui::Painter, view: &View, hover: O
                 egui::FontId::proportional(11.0),
                 theme::TEXT,
             );
+        }
+        Gesture::Rotate { angle, .. } => {
+            let deg = angle.to_degrees();
+            if let Some(b) = editable_bounds(app) {
+                painter.text(
+                    rotate_handle_pos(view, &b) + egui::vec2(12.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    format!("{deg:.0}°"),
+                    egui::FontId::proportional(11.0),
+                    theme::TEXT,
+                );
+            }
         }
         _ => {}
     }

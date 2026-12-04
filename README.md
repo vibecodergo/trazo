@@ -169,6 +169,7 @@ seleccionada.
 | Ctrl+D | Duplicar (desplazado 10, 10) |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copiar / Cortar / Pegar formas (ver «Portapapeles») |
 | Ctrl+Mayús+V | Pegar en el mismo sitio |
+| Ctrl+R / Ctrl+Mayús+R | Girar 90° a la derecha / a la izquierda |
 | Mayús+H / Mayús+V | Voltear en horizontal / en vertical (la V sin Mayús sigue siendo Seleccionar) |
 | Ctrl+G / Ctrl+Mayús+G | Agrupar / Desagrupar las formas seleccionadas |
 | Supr o Retroceso | Eliminar |
@@ -231,6 +232,20 @@ ejemplo, una sola forma simétrica en ese eje) no se crea entrada.
 
 ![Voltear en horizontal](docs/capturas/16-voltear-horizontal.png)
 
+### Girar
+
+Con una selección, un **tirador circular** aparece encima del borde superior de su
+rectángulo: arrastrarlo gira la selección alrededor del centro de ese rectángulo; con
+Mayús el ángulo avanza de 15° en 15°, y mientras se arrastra se muestra el ángulo. Todo
+el arrastre es una entrada del historial. El menú Objeto tiene «Girar 90° a la derecha»
+(Ctrl+R) y «Girar 90° a la izquierda» (Ctrl+Mayús+R). No actúa sobre formas ocultas ni
+bloqueadas. Trazo no guarda un ángulo: se giran los puntos y las manijas de la forma.
+Rectángulos y elipses siguen siéndolo con giros de 90°, 180° y 270°; con cualquier
+otro ángulo se convierten en rutas (un rectángulo girado 30° deja de editarse como
+rectángulo, pero se dibuja, se selecciona y se exporta igual).
+
+![Girar con el tirador](docs/capturas/18-giro-con-tirador.png)
+
 ### Grupos
 
 Con dos o más formas seleccionadas, Ctrl+G (o Editar → Agrupar) las reúne en un
@@ -282,7 +297,6 @@ Estas funciones no existen en esta versión:
 - **Editar los nodos de una ruta ya creada**: una ruta se puede mover, escalar y
   cambiar de estilo, pero sus nodos y puntos de control no se pueden mover, añadir
   ni borrar después de terminarla.
-- **Rotación** de formas.
 - **Texto**.
 - **Degradados, patrones, opacidad por forma y efectos** (sombras, desenfoque). El
   relleno y el trazo son colores sólidos; el canal alfa del color sí se respeta.

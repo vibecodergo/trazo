@@ -7,7 +7,7 @@
 
 use crate::geom::{Rect, Vec2};
 use crate::hit::Handle;
-use crate::model::{Document, Shape};
+use crate::model::{Document, PathNode, Shape, ShapeKind};
 use std::collections::HashMap;
 
 fn contains(ids: &[u64], id: u64) -> bool {
@@ -595,6 +595,97 @@ pub fn flip(doc: &mut Document, ids: &[u64], axis: Axis) -> bool {
     true
 }
 
+/// Bbox geométrico de las formas indicadas que existan, estén visibles y no estén
+/// bloqueadas (las que una operación geométrica sí mueve; D12.4). Su centro es el de
+/// giro por defecto.
+pub fn movable_bounds(doc: &Document, ids: &[u64]) -> Option<Rect> {
+    doc.shapes
+        .iter()
+        .filter(|s| s.visible && !s.locked && contains(ids, s.id))
+        .map(|s| s.bounds())
+        .reduce(|a, b| a.union(&b))
+}
+
+/// Si `radians` es (casi) un múltiplo de 90°, cuántos cuartos de vuelta (0..=3,
+/// en el sentido de `rotate`, a derechas en pantalla).
+fn quarter_turns(radians: f32) -> Option<u8> {
+    let k = radians / std::f32::consts::FRAC_PI_2;
+    ((k - k.round()).abs() < 1e-4).then(|| (k.round() as i64).rem_euclid(4) as u8)
+}
+
+/// Gira `ids` (visibles y no bloqueadas) `radians` alrededor de `center`. Con `y` hacia abajo
+/// un ángulo positivo gira a derechas (sentido horario en pantalla). Se giran los
+/// puntos y las manijas, no se guarda ningún ángulo. Los múltiplos de 90° usan
+/// senos y cosenos exactos: `Rect` y `Ellipse` siguen siéndolo (90° y 270° intercambian
+/// ancho y alto). Con otro ángulo se convierten en `Path` equivalente (rectángulo:
+/// cuatro nodos rectos cerrados; elipse: cuatro nodos con `geom::ellipse_cubics`).
+/// Devuelve `true` si había alguna forma que girar.
+pub fn rotate(doc: &mut Document, ids: &[u64], center: Vec2, radians: f32) -> bool {
+    let quarter = quarter_turns(radians);
+    let (sin, cos) = match quarter {
+        Some(0) => (0.0, 1.0),
+        Some(1) => (1.0, 0.0),
+        Some(2) => (0.0, -1.0),
+        Some(_) => (-1.0, 0.0),
+        None => radians.sin_cos(),
+    };
+    let turn = |p: Vec2| {
+        let d = p - center;
+        center + Vec2::new(d.x * cos - d.y * sin, d.x * sin + d.y * cos)
+    };
+    let mut any = false;
+    for s in doc
+        .shapes
+        .iter_mut()
+        .filter(|s| s.visible && !s.locked && contains(ids, s.id))
+    {
+        any = true;
+        if quarter.is_none() {
+            s.kind = match &s.kind {
+                ShapeKind::Rect { rect } => {
+                    let c = rect.corners();
+                    ShapeKind::Path {
+                        nodes: [c[0], c[1], c[2], c[3]]
+                            .into_iter()
+                            .map(PathNode::corner)
+                            .collect(),
+                        closed: true,
+                    }
+                }
+                ShapeKind::Ellipse { rect } => {
+                    let segs = crate::geom::ellipse_cubics(rect);
+                    ShapeKind::Path {
+                        nodes: (0..4)
+                            .map(|i| PathNode {
+                                p: segs[i][0],
+                                c_in: Some(segs[(i + 3) % 4][2]),
+                                c_out: Some(segs[i][1]),
+                            })
+                            .collect(),
+                        closed: true,
+                    }
+                }
+                other => other.clone(),
+            };
+        }
+        s.kind.map_points(turn);
+    }
+    any
+}
+
+/// Ángulo de giro de un gesto: el que lleva la dirección `center -> start` a
+/// `center -> current`; con `snap` se redondea a múltiplos de 15°.
+pub fn rotation_angle(center: Vec2, start: Vec2, current: Vec2, snap: bool) -> f32 {
+    let a0 = (start.y - center.y).atan2(start.x - center.x);
+    let a1 = (current.y - center.y).atan2(current.x - center.x);
+    let mut d = a1 - a0;
+    if snap {
+        let step = 15f32.to_radians();
+        d = (d / step).round() * step;
+    }
+    d
+}
+
 /// Unión de los bbox geométricos de las formas indicadas que existan.
 pub fn selection_bounds(doc: &Document, ids: &[u64]) -> Option<Rect> {
     doc.shapes
@@ -726,6 +817,195 @@ mod tests {
         flip(&mut d, &ids, Axis::Horizontal);
         assert_eq!(d.get(ids[0]).unwrap().bounds().min.x, 10.0);
         assert_eq!(d.get(ids[2]).unwrap().bounds().min.x, 20.0);
+    }
+
+    fn approx(a: Vec2, b: Vec2) -> bool {
+        a.distance(b) < 1e-3
+    }
+
+    #[test]
+    fn rotate_four_quarter_turns_is_identity() {
+        let (mut d, ids) = rect_doc(2);
+        let (pd, _) = flip_path_doc();
+        let pid = d.add(pd.shapes[0].kind.clone(), Style::default());
+        let el = d.add(
+            ShapeKind::Ellipse {
+                rect: Rect::from_xywh(3.0, 4.0, 10.0, 6.0),
+            },
+            Style::default(),
+        );
+        let mut all = ids.clone();
+        all.extend([pid, el]);
+        let before = d.clone();
+        let c = Vec2::new(7.0, 3.0);
+        for _ in 0..4 {
+            assert!(rotate(&mut d, &all, c, std::f32::consts::FRAC_PI_2));
+        }
+        for (a, b) in d.shapes.iter().zip(&before.shapes) {
+            assert_eq!(
+                std::mem::discriminant(&a.kind),
+                std::mem::discriminant(&b.kind)
+            );
+            for (p, q) in a.kind.all_points().into_iter().zip(b.kind.all_points()) {
+                assert!(approx(p, q), "{p:?} {q:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn rotate_90_swaps_width_and_height_and_stays_rect() {
+        let mut d = Document::new();
+        let r = d.add(
+            ShapeKind::Rect {
+                rect: Rect::from_xywh(0.0, 0.0, 40.0, 10.0),
+            },
+            Style::default(),
+        );
+        let e = d.add(
+            ShapeKind::Ellipse {
+                rect: Rect::from_xywh(0.0, 20.0, 40.0, 10.0),
+            },
+            Style::default(),
+        );
+        let c = d.get(r).unwrap().bounds().center();
+        rotate(&mut d, &[r, e], c, std::f32::consts::FRAC_PI_2);
+        let b = d.get(r).unwrap().bounds();
+        assert_eq!((b.width(), b.height()), (10.0, 40.0));
+        assert!(matches!(d.get(r).unwrap().kind, ShapeKind::Rect { .. }));
+        let b = d.get(e).unwrap().bounds();
+        assert_eq!((b.width(), b.height()), (10.0, 40.0));
+        assert!(matches!(d.get(e).unwrap().kind, ShapeKind::Ellipse { .. }));
+        // 270° y 90° a izquierdas también.
+        rotate(&mut d, &[r], c, -std::f32::consts::FRAC_PI_2);
+        let b = d.get(r).unwrap().bounds();
+        assert_eq!((b.width(), b.height()), (40.0, 10.0));
+    }
+
+    #[test]
+    fn rotate_90_is_clockwise_on_screen() {
+        let mut d = Document::new();
+        let l = d.add(
+            ShapeKind::Line {
+                a: Vec2::new(0.0, 0.0),
+                b: Vec2::new(10.0, 0.0),
+            },
+            Style::default(),
+        );
+        rotate(&mut d, &[l], Vec2::ZERO, std::f32::consts::FRAC_PI_2);
+        let ShapeKind::Line { b, .. } = d.get(l).unwrap().kind else {
+            panic!()
+        };
+        assert!(approx(b, Vec2::new(0.0, 10.0)), "{b:?}");
+    }
+
+    #[test]
+    fn rotate_30_converts_to_path_matching_hit_and_render() {
+        use crate::{hit, render};
+        let mut d = Document::new();
+        d.width = 100.0;
+        d.height = 100.0;
+        let style = Style {
+            fill: Some(crate::model::Color {
+                r: 255,
+                g: 0,
+                b: 0,
+                a: 255,
+            }),
+            stroke: None,
+            stroke_width: 0.0,
+        };
+        let r = d.add(
+            ShapeKind::Rect {
+                rect: Rect::from_xywh(10.0, 40.0, 80.0, 10.0),
+            },
+            style,
+        );
+        let e = d.add(
+            ShapeKind::Ellipse {
+                rect: Rect::from_xywh(40.0, 70.0, 20.0, 20.0),
+            },
+            style,
+        );
+        let c = Vec2::new(50.0, 45.0);
+        rotate(&mut d, &[r, e], c, 30f32.to_radians());
+        for id in [r, e] {
+            assert!(matches!(
+                d.get(id).unwrap().kind,
+                ShapeKind::Path { closed: true, .. }
+            ));
+        }
+        let pm = render::render_artboard(&d, 1.0);
+        let painted = |p: Vec2| {
+            let px = pm.pixel(p.x as u32, p.y as u32).unwrap();
+            px.red() > 200 && px.green() < 60
+        };
+        // Dentro del rectángulo girado: el extremo derecho de su eje sube/baja 30°.
+        let inside = c + Vec2::new(
+            30.0 * 30f32.to_radians().cos(),
+            30.0 * 30f32.to_radians().sin(),
+        );
+        // Un punto fuera del giro pero dentro del original.
+        let outside = Vec2::new(88.0, 42.0);
+        assert!(hit::hit_test(&d, inside, 0.5) == Some(r) && painted(inside));
+        assert!(
+            hit::hit_test(&d, outside, 0.5).is_none(),
+            "hit {:?}",
+            hit::hit_test(&d, outside, 0.5)
+        );
+        assert!(!painted(outside), "pintado");
+        // El centro de la elipse girada.
+        let el_c = c + {
+            let v = Vec2::new(50.0, 80.0) - c;
+            let (s, co) = 30f32.to_radians().sin_cos();
+            Vec2::new(v.x * co - v.y * s, v.x * s + v.y * co)
+        };
+        assert!(hit::hit_test(&d, el_c, 0.5) == Some(e) && painted(el_c));
+    }
+
+    #[test]
+    fn rotate_skips_hidden() {
+        let (mut d, ids) = rect_doc(2);
+        d.get_mut(ids[1]).unwrap().visible = false;
+        let hidden = d.get(ids[1]).unwrap().clone();
+        assert!(rotate(&mut d, &ids, Vec2::ZERO, 0.5));
+        assert_eq!(*d.get(ids[1]).unwrap(), hidden);
+        d.get_mut(ids[0]).unwrap().visible = false;
+        assert!(!rotate(&mut d, &ids, Vec2::ZERO, 0.5));
+        assert!(movable_bounds(&d, &ids).is_none());
+    }
+
+    #[test]
+    fn rotate_skips_locked() {
+        let (mut d, ids) = rect_doc(2);
+        d.get_mut(ids[1]).unwrap().locked = true;
+        let before = d.get(ids[1]).unwrap().clone();
+        assert!(rotate(&mut d, &ids, Vec2::ZERO, 0.5));
+        assert_eq!(*d.get(ids[1]).unwrap(), before);
+        assert!(matches!(
+            d.get(ids[0]).unwrap().kind,
+            ShapeKind::Path { .. }
+        ));
+        d.get_mut(ids[0]).unwrap().locked = true;
+        let all_locked = d.clone();
+        assert!(!rotate(&mut d, &ids, Vec2::ZERO, 0.5));
+        assert_eq!(d, all_locked);
+    }
+
+    #[test]
+    fn rotation_angle_snaps_to_15_degrees_with_shift() {
+        let c = Vec2::ZERO;
+        let start = Vec2::new(0.0, -50.0);
+        let cur = Vec2::new(50.0 * 0.3f32.sin(), -50.0 * 0.3f32.cos()); // ~17,2°
+        let free = rotation_angle(c, start, cur, false);
+        assert!((free - 0.3).abs() < 1e-3);
+        let snapped = rotation_angle(c, start, cur, true);
+        assert!((snapped - 15f32.to_radians()).abs() < 1e-5);
+        for deg in [-170.0f32, -44.0, 7.0, 23.0, 91.0] {
+            let a = deg.to_radians();
+            let cur = Vec2::new(50.0 * a.sin(), -50.0 * a.cos());
+            let r = rotation_angle(c, start, cur, true) / 15f32.to_radians();
+            assert!((r - r.round()).abs() < 1e-4, "{deg}: {r}");
+        }
     }
 
     #[test]

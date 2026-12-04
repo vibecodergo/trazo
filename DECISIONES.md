@@ -359,3 +359,39 @@ en ventana real.
 **Hipótesis / limitaciones**: el filtro se conserva al abrir otro documento (no se
 reinicia); si la búsqueda deja fuera una forma y el usuario la selecciona en el lienzo,
 no se ve en la lista hasta borrar el filtro.
+
+## D20. Rotación (tanda 3, punto 4)
+
+**Verificado en el código de Trazo** (pruebas)
+1. La rotación se aplica a los puntos; no hay ángulo en el modelo ni cambio de esquema.
+   `ops::rotate(doc, ids, center, radians) -> bool` gira puntos y manijas de las formas
+   **visibles y desbloqueadas** (D12.4). Con `y` hacia abajo un ángulo positivo es a
+   derechas (horario en pantalla).
+2. Múltiplos de 90° (tolerancia 1e-4 sobre el número de cuartos) usan seno/coseno exactos:
+   `Rect`/`Ellipse` siguen siéndolo (90°/270° intercambian ancho y alto) y cuatro giros
+   de 90° dejan los puntos con error < 1e-3. Con otro ángulo, `Rect` pasa a `Path`
+   cerrado de 4 nodos rectos y `Ellipse` a `Path` cerrado de 4 nodos con las manijas de
+   `geom::ellipse_cubics`; render, hit-test y SVG no cambian (prueba: a 30° el centro de
+   la elipse y un punto interior del rectángulo dan hit y píxel pintado, y un punto del
+   rectángulo original fuera del giro, ninguno).
+3. `ops::movable_bounds` (bbox de las visibles y desbloqueadas) da el centro de giro;
+   `ops::rotation_angle(center, start, current, snap)` da el ángulo del gesto, con
+   `snap` redondeado a múltiplos de 15°.
+4. Lienzo: tirador circular a 24 px encima del borde superior del bbox editable (solo
+   `Painter`, nada de re-rasterizar fuera del gesto; prueba con 1000 formas: sin gesto
+   `render_count` no cambia y durante un movimiento se usa la caché de capas).
+   `Gesture::Rotate` restaura las formas desde la copia inicial en cada frame (sin
+   acumular error, y un `Rect` vuelve a serlo si el ángulo vuelve a un cuarto), usa la
+   caché de capas como mover/escalar y es una única entrada de historial; Mayús = pasos
+   de 15°. Mientras se gira se dibuja el ángulo junto al tirador.
+5. Menú Objeto «Girar 90° a la derecha» / «Girar 90° a la izquierda» (`Action::Rotate90`),
+   activos con `can_rotate()`. **Atajos Ctrl+R y Ctrl+Mayús+R**: ninguna otra acción usa R
+   con Ctrl (R sin modificadores es la herramienta Rectángulo); se ignoran con un campo
+   de texto enfocado. No se eligieron `[`/`]` porque requieren AltGr en teclados
+   españoles, y Alt anula los atajos.
+6. Captura `18-giro-con-tirador.png` (arrastre a 30° con el botón pulsado).
+
+**Limitaciones**: el centro es el del bbox de la selección y no se puede cambiar; un
+rectángulo girado ya no se edita como rectángulo y, al volver a 0°, sigue siendo ruta (solo
+Deshacer lo recupera). Sin campo numérico de ángulo en Propiedades. Con la selección en
+el borde superior de la mesa el tirador puede quedar fuera de la vista.

@@ -127,12 +127,15 @@ Comandos ejecutados tras cada punto (Linux, Xvfb); el detalle de cada decisión 
   interfaz); `cargo clippy --all-targets` → 0 avisos; `--capturas` → `CAPTURAS OK ...
   17-busqueda-de-capas.png`. Todas las capturas se regeneraron porque el panel Capas
   tiene ahora el campo de búsqueda.
+- **Punto 4, rotación (D20)**: `cargo test` → 221 pasadas, 0 fallidas (+7 en `ops`, +7 de
+  interfaz); `cargo clippy --all-targets` → 0 avisos; `--capturas` → `CAPTURAS OK ...
+  18-giro-con-tirador.png` (`14-menu-objeto.png` regenerada; el resto de capturas, sin
+  cambios salvo ruido de la captura, se conservaron).
 
 ## Qué no está implementado
 
 Está listado en `README.md` → «No implementado». Lo principal:
 - Editar los nodos de una ruta ya creada.
-- Rotación.
 - Texto.
 - Degradados y efectos.
 - Opciones de trazo (discontinuo, extremos, uniones).
