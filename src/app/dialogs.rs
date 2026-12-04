@@ -9,6 +9,8 @@ use std::path::PathBuf;
 pub enum AfterDiscard {
     New,
     Open,
+    /// Cerrar la ventana.
+    Close,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

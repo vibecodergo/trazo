@@ -10,6 +10,10 @@ struct Harness {
     time: f64,
     mods: Modifiers,
     pos: Pos2,
+    /// Simula en el próximo frame que el sistema pide cerrar la ventana.
+    close_request: bool,
+    /// Órdenes de ventana emitidas en el último frame.
+    commands: Vec<egui::ViewportCommand>,
 }
 
 impl Harness {
@@ -22,6 +26,8 @@ impl Harness {
             time: 0.0,
             mods: Modifiers::NONE,
             pos: Pos2::ZERO,
+            close_request: false,
+            commands: Vec::new(),
         };
         h.frames(2);
         h
@@ -29,7 +35,7 @@ impl Harness {
 
     fn frame(&mut self, mut events: Vec<Event>) {
         events.insert(0, Event::ModifiersChanged(self.mods));
-        let raw = RawInput {
+        let mut raw = RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 Pos2::ZERO,
                 egui::vec2(1280.0, 800.0),
@@ -38,10 +44,20 @@ impl Harness {
             events,
             ..Default::default()
         };
+        if std::mem::take(&mut self.close_request) {
+            let mut info = egui::ViewportInfo::default();
+            info.events.push(egui::ViewportEvent::Close);
+            raw.viewports.insert(egui::ViewportId::ROOT, info);
+        }
         self.time += 1.0 / 60.0;
         let app = &mut self.app;
         let mut out = self.ctx.run_ui(raw, |ui| app.show_ui(ui));
         out.textures_delta.clear();
+        self.commands = out
+            .viewport_output
+            .remove(&egui::ViewportId::ROOT)
+            .map(|v| v.commands)
+            .unwrap_or_default();
     }
 
     fn frames(&mut self, n: usize) {
@@ -777,4 +793,46 @@ fn resize_ignores_hidden_selected_shapes() {
         Rect::from_xywh(500.0, 400.0, 50.0, 50.0),
         "mover tampoco la toca"
     );
+}
+
+#[test]
+fn close_with_changes_asks_confirmation() {
+    use egui::ViewportCommand as Cmd;
+    let has = |h: &Harness, c: &Cmd| h.commands.iter().any(|x| x == c);
+    // Sin cambios: el cierre no se cancela.
+    let (d, a) = one_rect();
+    let mut h = Harness::new(d);
+    h.close_request = true;
+    h.frames(1);
+    assert!(!has(&h, &Cmd::CancelClose));
+    assert!(h.app.dialog.is_none());
+    // Con cambios: se cancela y aparece la confirmación; Cancelar mantiene abierto.
+    h.app.select_only(a);
+    h.key(egui::Key::Delete, Modifiers::NONE);
+    h.close_request = true;
+    h.frames(1);
+    assert!(has(&h, &Cmd::CancelClose));
+    assert!(matches!(
+        h.app.dialog.as_ref().map(|d| d.kind),
+        Some(dialogs::DialogKind::ConfirmDiscard(
+            dialogs::AfterDiscard::Close
+        ))
+    ));
+    h.key(egui::Key::Escape, Modifiers::NONE);
+    assert!(h.app.dialog.is_none());
+    // Otra vez, y ahora se acepta: se envía Close y ya no se cancela.
+    h.close_request = true;
+    h.frames(1);
+    assert!(h.app.dialog.is_some());
+    h.frame(vec![Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    assert!(has(&h, &Cmd::Close), "{:?}", h.commands);
+    h.close_request = true;
+    h.frames(1);
+    assert!(!has(&h, &Cmd::CancelClose));
 }

@@ -129,6 +129,9 @@ pub struct TrazoApp {
     /// Widget con foco de teclado al final del frame anterior: si cambia (Tab entre
     /// campos) la edición en curso se confirma, una entrada de historial por campo.
     focus_last_frame: Option<egui::Id>,
+    /// El usuario ya confirmó descartar los cambios: la próxima petición de cierre
+    /// de la ventana se deja pasar.
+    allow_close: bool,
 }
 
 impl TrazoApp {
@@ -155,6 +158,7 @@ impl TrazoApp {
             window_title: String::new(),
             text_focus_last_frame: false,
             focus_last_frame: None,
+            allow_close: false,
         }
     }
 
@@ -357,6 +361,11 @@ impl TrazoApp {
                 // Se encadena con el diálogo de abrir (se abre tras cerrar éste).
                 Ok(())
             }
+            DialogKind::ConfirmDiscard(AfterDiscard::Close) => {
+                // `show_dialog` envía la orden de cierre.
+                self.allow_close = true;
+                Ok(())
+            }
         }
     }
 
@@ -529,16 +538,34 @@ impl TrazoApp {
             DialogResult::Pending => self.dialog = Some(dialog),
             DialogResult::Cancel => {}
             DialogResult::Accept => match self.accept_dialog(&dialog) {
-                Ok(()) => {
-                    if dialog.kind == DialogKind::ConfirmDiscard(AfterDiscard::Open) {
-                        self.open_dialog(DialogKind::Open);
+                Ok(()) => match dialog.kind {
+                    DialogKind::ConfirmDiscard(AfterDiscard::Open) => {
+                        self.open_dialog(DialogKind::Open)
                     }
-                }
+                    DialogKind::ConfirmDiscard(AfterDiscard::Close) => {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close)
+                    }
+                    _ => {}
+                },
                 Err(e) => {
                     dialog.set_error(e);
                     self.dialog = Some(dialog);
                 }
             },
+        }
+    }
+
+    /// Cierre de la ventana con cambios sin guardar: se cancela y se pregunta.
+    /// En modo de humo el cierre nunca se bloquea.
+    fn handle_close_request(&mut self, ctx: &egui::Context) {
+        let requested = ctx.input(|i| i.viewport().close_requested());
+        if !requested || self.allow_close || self.smoke.is_some() {
+            return;
+        }
+        self.commit_pending();
+        if self.is_modified() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.open_dialog(DialogKind::ConfirmDiscard(AfterDiscard::Close));
         }
     }
 
@@ -720,6 +747,7 @@ impl TrazoApp {
             .show(ui, |ui| panels::side_panel(self, ui));
         egui::CentralPanel::no_frame().show(ui, |ui| canvas::show(self, ui));
 
+        self.handle_close_request(&ctx);
         self.show_dialog(&ctx);
         self.maybe_commit(&ctx);
         self.update_title(&ctx);
