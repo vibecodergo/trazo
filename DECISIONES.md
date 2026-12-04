@@ -389,11 +389,14 @@ no se ve en la lista hasta borrar el filtro.
 5. Menú Objeto «Girar 90° a la derecha» / «Girar 90° a la izquierda» (`Action::Rotate90`),
    activos con `can_rotate()`. **Atajos Ctrl+R y Ctrl+Mayús+R**: ninguna otra acción usa R
    con Ctrl (R sin modificadores es la herramienta Rectángulo); se ignoran con un campo
-   de texto enfocado. No se eligieron `[`/`]` porque requieren AltGr en teclados
-   españoles, y Alt anula los atajos.
+   de texto enfocado. Alt anula los atajos de Trazo (`collect_shortcuts`).
 6. Captura `18-giro-con-tirador.png` (arrastre a 30° con el botón pulsado).
 
+**Hipótesis**: no se eligieron `[`/`]` porque se supone que en teclados españoles
+requieren AltGr (y Alt anula los atajos); no se ha comprobado en un teclado real.
+
 **Limitaciones**: el centro es el del bbox de la selección y no se puede cambiar; un
-rectángulo girado ya no se edita como rectángulo y, al volver a 0°, sigue siendo ruta (solo
-Deshacer lo recupera). Sin campo numérico de ángulo en Propiedades. Con la selección en
+rectángulo girado ya no se edita como rectángulo y, con giros **posteriores** (otro
+gesto, aunque devuelvan el ángulo a 0°), sigue siendo ruta (solo Deshacer lo recupera);
+dentro del mismo gesto, volver a 0° restaura el `Rect` desde la copia inicial. Sin campo numérico de ángulo en Propiedades. Con la selección en
 el borde superior de la mesa el tirador puede quedar fuera de la vista.
