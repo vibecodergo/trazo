@@ -566,6 +566,35 @@ pub fn set_size(doc: &mut Document, id: u64, w: f32, h: f32) -> bool {
     true
 }
 
+/// Voltea (espeja) las formas indicadas no bloqueadas respecto al centro del bbox
+/// geométrico de todas ellas a la vez: `Axis::Horizontal` invierte izquierda y
+/// derecha, `Axis::Vertical` arriba y abajo. Se espejan puntos y manijas Bézier;
+/// los rectángulos y elipses siguen normalizados. Devuelve `true` si hubo alguna
+/// forma que voltear (las bloqueadas no cuentan ni para el centro).
+pub fn flip(doc: &mut Document, ids: &[u64], axis: Axis) -> bool {
+    let Some(bounds) = doc
+        .shapes
+        .iter()
+        .filter(|s| !s.locked && contains(ids, s.id))
+        .map(|s| s.bounds())
+        .reduce(|a, b| a.union(&b))
+    else {
+        return false;
+    };
+    let (sum_x, sum_y) = (bounds.min.x + bounds.max.x, bounds.min.y + bounds.max.y);
+    for s in doc
+        .shapes
+        .iter_mut()
+        .filter(|s| !s.locked && contains(ids, s.id))
+    {
+        match axis {
+            Axis::Horizontal => s.kind.map_points(|p| Vec2::new(sum_x - p.x, p.y)),
+            Axis::Vertical => s.kind.map_points(|p| Vec2::new(p.x, sum_y - p.y)),
+        }
+    }
+    true
+}
+
 /// Unión de los bbox geométricos de las formas indicadas que existan.
 pub fn selection_bounds(doc: &Document, ids: &[u64]) -> Option<Rect> {
     doc.shapes
@@ -597,6 +626,106 @@ mod tests {
 
     fn order(d: &Document) -> Vec<u64> {
         d.shapes.iter().map(|s| s.id).collect()
+    }
+
+    fn flip_path_doc() -> (Document, u64) {
+        let mut d = Document::new();
+        let id = d.add(
+            ShapeKind::Path {
+                nodes: vec![
+                    PathNode {
+                        p: Vec2::new(0.0, 0.0),
+                        c_in: None,
+                        c_out: Some(Vec2::new(4.0, 8.0)),
+                    },
+                    PathNode {
+                        p: Vec2::new(10.0, 10.0),
+                        c_in: Some(Vec2::new(6.0, 2.0)),
+                        c_out: None,
+                    },
+                ],
+                closed: false,
+            },
+            Style::default(),
+        );
+        (d, id)
+    }
+
+    #[test]
+    fn flip_twice_restores_document_and_keeps_bounds() {
+        let (mut d, ids) = rect_doc(3);
+        let (pd, _) = flip_path_doc();
+        let path = pd.shapes[0].kind.clone();
+        let pid = d.add(path, Style::default());
+        let mut all = ids.clone();
+        all.push(pid);
+        let before = d.clone();
+        let b0 = selection_bounds(&d, &all).unwrap();
+        for axis in [Axis::Horizontal, Axis::Vertical] {
+            assert!(flip(&mut d, &all, axis));
+            assert_eq!(selection_bounds(&d, &all).unwrap(), b0);
+            assert_ne!(d, before);
+            assert!(flip(&mut d, &all, axis));
+            assert_eq!(d, before);
+        }
+    }
+
+    #[test]
+    fn flip_horizontal_mirrors_group_around_common_center() {
+        let (mut d, ids) = rect_doc(2); // x 0..5 y 0..5
+        flip(&mut d, &ids, Axis::Horizontal);
+        assert_eq!(
+            d.get(ids[0]).unwrap().bounds(),
+            Rect::from_xywh(10.0, 0.0, 5.0, 5.0)
+        );
+        assert_eq!(
+            d.get(ids[1]).unwrap().bounds(),
+            Rect::from_xywh(0.0, 0.0, 5.0, 5.0)
+        );
+        for id in &ids {
+            if let ShapeKind::Rect { rect } = d.get(*id).unwrap().kind {
+                assert!(rect.min.x <= rect.max.x && rect.min.y <= rect.max.y);
+            }
+        }
+    }
+
+    #[test]
+    fn flip_path_mirrors_handles_too() {
+        let (mut d, id) = flip_path_doc();
+        flip(&mut d, &[id], Axis::Horizontal);
+        let ShapeKind::Path { nodes, .. } = &d.get(id).unwrap().kind else {
+            panic!()
+        };
+        assert_eq!(nodes[0].p, Vec2::new(10.0, 0.0));
+        assert_eq!(nodes[0].c_out, Some(Vec2::new(6.0, 8.0)));
+        assert_eq!(nodes[1].c_in, Some(Vec2::new(4.0, 2.0)));
+        flip(&mut d, &[id], Axis::Vertical);
+        let ShapeKind::Path { nodes, .. } = &d.get(id).unwrap().kind else {
+            panic!()
+        };
+        assert_eq!(nodes[0].p, Vec2::new(10.0, 10.0));
+        assert_eq!(nodes[0].c_out, Some(Vec2::new(6.0, 2.0)));
+    }
+
+    #[test]
+    fn flip_skips_locked_and_ignores_them_for_the_center() {
+        let (mut d, ids) = rect_doc(2);
+        d.get_mut(ids[1]).unwrap().locked = true;
+        let before = d.clone();
+        flip(&mut d, &ids, Axis::Horizontal);
+        // Solo cuenta ids[0] (x 0..5): su espejo cae en el mismo sitio.
+        assert_eq!(d, before);
+        d.get_mut(ids[0]).unwrap().locked = true;
+        let all_locked = d.clone();
+        assert!(!flip(&mut d, &ids, Axis::Vertical));
+        assert_eq!(d, all_locked);
+        assert!(!flip(&mut d, &[], Axis::Vertical));
+        // Con un tercero bloqueado fuera del centro, solo cuentan los libres.
+        let (mut d, ids) = rect_doc(3);
+        d.get_mut(ids[2]).unwrap().locked = true;
+        flip(&mut d, &ids, Axis::Horizontal);
+        assert_eq!(d.get(ids[0]).unwrap().bounds().min.x, 10.0);
+        assert_eq!(d.get(ids[2]).unwrap().bounds().min.x, 20.0);
     }
 
     #[test]

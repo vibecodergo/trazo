@@ -302,3 +302,35 @@ mirar los modificadores de un `Event::Paste`. Ctrl+V sigue llegando como
 **Hipótesis (no verificadas en ventana real)**: en teclados no latinos
 `logical_key.or(physical_key)` debería dar también `Key::V`; no se ha probado. Las
 pruebas inyectan `Event::Key` sintético, no pasan por winit.
+
+## D18. Voltear horizontal y vertical (tanda 3, punto 2)
+
+**Verificado en el código de Trazo** (pruebas)
+1. `ops::flip(doc, ids, Axis) -> bool`: espejo de todos los puntos y manijas respecto al
+   centro del bbox geométrico (sin trazo) de las formas **desbloqueadas** elegidas, todas
+   a la vez. Las bloqueadas ni se mueven ni cuentan para el centro (regla 5). Reutiliza
+   `ops::Axis` (`Horizontal` = izquierda↔derecha, `Vertical` = arriba↔abajo). Devuelve
+   `false` si no hay ninguna forma desbloqueada. Se aplica con `ShapeKind::map_points`,
+   que ya normaliza `Rect` y `Ellipse`.
+2. En rutas se espeja cada punto y cada manija conservando su papel (`c_in` sigue siendo
+   `c_in`): la curva es el espejo exacto. El sentido de la ruta se invierte, sin efecto
+   con la regla non-zero (D10).
+3. Dos volteos sobre el mismo eje devuelven el documento original y el bbox de la
+   selección no cambia (pruebas con coordenadas enteras, exactas en `f32`; con
+   coordenadas muy grandes puede haber redondeo de `f32`).
+4. Interfaz: `Action::Flip(Axis)`; menú Objeto «Voltear en horizontal» / «Voltear en
+   vertical» tras un separador, activos con `can_flip()` (alguna forma seleccionada
+   desbloqueada). Una entrada de historial vía `edit()`; si el documento no cambia (una
+   forma simétrica respecto a su propio centro) `commit_pending` no crea entrada. Las
+   formas ocultas seleccionadas sí se voltean (igual que `translate`).
+5. **Atajos Mayús+H / Mayús+V**: comprobados en `collect_shortcuts`: ninguna otra acción
+   usa H, y V solo es la herramienta Seleccionar sin Mayús (el bucle de herramientas ya
+   exigía `!shift`); Ctrl+Mayús+V es Pegar en el mismo sitio (D17) y se resuelve antes
+   (con Ctrl el bloque termina antes de llegar a los volteos). No chocan con las flechas
+   ni con las teclas del lienzo (`canvas.rs` no usa H ni V). Se ignoran con un campo de
+   texto enfocado o un diálogo, como el resto.
+6. Capturas: `16-voltear-horizontal.png` (nueva); `14-menu-objeto.png` regenerada.
+
+**Hipótesis**: en teclados donde Mayús+H/V produzcan otra tecla lógica, el atajo
+dependerá de la lógica de egui (`consume_key` compara con la tecla lógica); no probado
+en ventana real.

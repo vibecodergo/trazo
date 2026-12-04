@@ -8,6 +8,7 @@ use super::smoke::save_color_image;
 use super::{Action, Tool, TrazoApp};
 use crate::geom::{Rect, Vec2};
 use crate::model::{Color, Document, PathNode, ShapeKind, Style};
+use crate::ops;
 use eframe::egui::{self, Event, Modifiers, PointerButton, Pos2};
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -580,6 +581,25 @@ fn script() -> VecDeque<Step> {
     q.push(act(|_| {
         let mut v = click(Pos2::new(88.0, 14.0));
         v.extend(shot("15-menu-editar-pegar-en-sitio.png"));
+        v
+    }));
+
+    // 16 Voltear en horizontal: Casa, Tejado y Camino espejados (atajo Mayús+H).
+    q.push(act(|app| {
+        load(app, document(), true);
+        app.selection = ["Casa", "Tejado", "Camino"]
+            .iter()
+            .map(|n| shape_id(app, n))
+            .collect();
+        // Cierra el menú Editar con un clic en la barra de estado.
+        let mut v = click(Pos2::new(600.0, 786.0));
+        v.push(Step::Wait(0.4));
+        v
+    }));
+    q.push(act(|app| {
+        app.run_action(Action::Flip(ops::Axis::Horizontal));
+        let mut v = vec![Step::Wait(0.4)];
+        v.extend(shot("16-voltear-horizontal.png"));
         v
     }));
     q.into()

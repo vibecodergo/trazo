@@ -1248,3 +1248,80 @@ fn distribute_one_entry_and_disabled_with_two_units() {
     h.app.run_action(Action::Group);
     assert!(!h.app.can_align());
 }
+
+#[test]
+fn flip_shortcuts_are_one_entry_each_and_undo() {
+    let (d, [a, b, c]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a, b];
+    let before = h.app.doc.clone();
+    let b0 = ops::selection_bounds(&h.app.doc, &[a, b]).unwrap();
+    h.key(egui::Key::H, Modifiers::SHIFT);
+    assert_eq!(h.app.history.undo.len(), 1);
+    assert_eq!(h.app.status.text, "Volteado en horizontal");
+    // Rectángulo (10..60) y elipse (100..150): intercambian lados (suma 160).
+    assert_eq!(h.app.doc.get(a).unwrap().bounds().min.x, 100.0);
+    assert_eq!(h.app.doc.get(b).unwrap().bounds().min.x, 10.0);
+    assert_eq!(ops::selection_bounds(&h.app.doc, &[a, b]).unwrap(), b0);
+    // Rectángulo y elipse comparten y; con la línea (y 200) sí cambia algo.
+    h.app.selection = vec![a, c];
+    h.key(egui::Key::V, Modifiers::SHIFT);
+    assert_eq!(h.app.history.undo.len(), 2);
+    assert_eq!(h.app.status.text, "Volteado en vertical");
+    assert_eq!(h.app.tool, Tool::Select);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.doc, before);
+    h.key(egui::Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.app.doc.get(a).unwrap().bounds().min.x, 100.0);
+}
+
+#[test]
+fn flip_menu_action_twice_returns_original() {
+    let (d, [a, b, c]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a, b, c];
+    let before = h.app.doc.clone();
+    h.app.run_action(Action::Flip(ops::Axis::Vertical));
+    h.app.run_action(Action::Flip(ops::Axis::Vertical));
+    assert_eq!(h.app.doc, before);
+    assert_eq!(h.app.history.undo.len(), 2);
+}
+
+#[test]
+fn flip_leaves_locked_shapes_untouched_and_needs_an_unlocked_one() {
+    let (d, [a, b, c]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.doc.get_mut(b).unwrap().locked = true;
+    h.app.selection = vec![b];
+    assert!(!h.app.can_flip());
+    h.app.run_action(Action::Flip(ops::Axis::Horizontal));
+    assert!(h.app.history.undo.is_empty());
+    h.app.selection = vec![a, b, c];
+    assert!(h.app.can_flip());
+    let locked_before = h.app.doc.get(b).unwrap().clone();
+    h.key(egui::Key::H, Modifiers::SHIFT);
+    assert_eq!(h.app.history.undo.len(), 1);
+    assert_eq!(*h.app.doc.get(b).unwrap(), locked_before);
+    assert_eq!(h.app.doc.get(a).unwrap().bounds().min.x, 40.0);
+    h.app.selection.clear();
+    assert!(!h.app.can_flip());
+    h.key(egui::Key::H, Modifiers::SHIFT);
+    assert_eq!(h.app.history.undo.len(), 1);
+}
+
+#[test]
+fn flip_shortcuts_ignored_with_text_field_focus_and_dont_switch_tools() {
+    let (d, [a, ..]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a];
+    h.app.layers.renaming = Some((a, "x".to_string()));
+    h.app.layers.focus_pending = true;
+    h.frames(4);
+    assert!(h.ctx.egui_wants_keyboard_input());
+    let before = h.app.doc.clone();
+    h.key(egui::Key::H, Modifiers::SHIFT);
+    h.key(egui::Key::V, Modifiers::SHIFT);
+    assert_eq!(h.app.doc, before);
+    assert!(h.app.history.undo.is_empty());
+}

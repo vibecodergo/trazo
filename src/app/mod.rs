@@ -94,6 +94,8 @@ pub enum Action {
     Ungroup,
     Align(ops::Align),
     Distribute(ops::Axis),
+    /// Voltear: `Horizontal` espeja izquierda-derecha, `Vertical` arriba-abajo.
+    Flip(ops::Axis),
     SelectAll,
     Escape,
     Enter,
@@ -447,6 +449,13 @@ impl TrazoApp {
         ops::align_unit_count(&self.doc, &self.selection) >= 2
     }
 
+    /// Voltear aplica si hay alguna forma seleccionada, visible o no, sin bloquear.
+    pub fn can_flip(&self) -> bool {
+        self.selection
+            .iter()
+            .any(|id| self.doc.get(*id).is_some_and(|s| !s.locked))
+    }
+
     /// Distribuir aplica con 3 o más unidades.
     pub fn can_distribute(&self) -> bool {
         ops::align_unit_count(&self.doc, &self.selection) >= 3
@@ -595,6 +604,17 @@ impl TrazoApp {
                     }
                 }
             }
+            Action::Flip(axis) => {
+                if self.can_flip() {
+                    let ids = self.selection.clone();
+                    ops::flip(self.edit(), &ids, axis);
+                    self.commit_pending();
+                    self.set_status(match axis {
+                        ops::Axis::Horizontal => "Volteado en horizontal",
+                        ops::Axis::Vertical => "Volteado en vertical",
+                    });
+                }
+            }
             Action::SelectAll => {
                 self.selection = self
                     .doc
@@ -703,6 +723,14 @@ impl TrazoApp {
             }
             if i.consume_key(n, Key::Enter) {
                 out.push(Action::Enter);
+            }
+            // Mayús+H / Mayús+V: voltear. No chocan con las herramientas (V es
+            // Seleccionar, pero solo sin Mayús) ni con las flechas.
+            if i.consume_key(Modifiers::SHIFT, Key::H) {
+                out.push(Action::Flip(ops::Axis::Horizontal));
+            }
+            if i.consume_key(Modifiers::SHIFT, Key::V) {
+                out.push(Action::Flip(ops::Axis::Vertical));
             }
             let step = if i.modifiers.shift { 10.0 } else { 1.0 };
             for (k, dx, dy) in [
@@ -880,6 +908,20 @@ impl TrazoApp {
                 ] {
                     if ui.add_enabled(can_dist, egui::Button::new(label)).clicked() {
                         actions.push(Action::Distribute(axis));
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let can_flip = self.can_flip();
+                for (label, sc, axis) in [
+                    ("Voltear en horizontal", "Mayús+H", ops::Axis::Horizontal),
+                    ("Voltear en vertical", "Mayús+V", ops::Axis::Vertical),
+                ] {
+                    if ui
+                        .add_enabled(can_flip, egui::Button::new(label).shortcut_text(sc))
+                        .clicked()
+                    {
+                        actions.push(Action::Flip(axis));
                         ui.close();
                     }
                 }

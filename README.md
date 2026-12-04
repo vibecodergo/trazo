@@ -162,6 +162,7 @@ seleccionada.
 | Ctrl+D | Duplicar (desplazado 10, 10) |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copiar / Cortar / Pegar formas (ver «Portapapeles») |
 | Ctrl+Mayús+V | Pegar en el mismo sitio |
+| Mayús+H / Mayús+V | Voltear en horizontal / en vertical (la V sin Mayús sigue siendo Seleccionar) |
 | Ctrl+G / Ctrl+Mayús+G | Agrupar / Desagrupar las formas seleccionadas |
 | Supr o Retroceso | Eliminar |
 | Ctrl+A | Seleccionar todo lo visible y desbloqueado |
@@ -209,6 +210,19 @@ entradas se desactivan cuando no aplican; cada operación es una entrada del his
 No tienen atajos de teclado.
 
 ![Menú Objeto](docs/capturas/14-menu-objeto.png)
+
+### Voltear
+
+Objeto → «Voltear en horizontal» (Mayús+H) y «Voltear en vertical» (Mayús+V) espejan
+la selección respecto al centro del rectángulo que contiene a todas las formas
+desbloqueadas elegidas (se voltean como un bloque, no una a una). En las rutas se
+espejan también las manijas de las curvas; rectángulos y elipses siguen siendo
+rectángulos y elipses. Las formas bloqueadas no se tocan ni cuentan para el centro.
+Voltear dos veces seguidas devuelve la forma original (salvo redondeo de coordenadas
+muy grandes) y cada volteo es una entrada del historial; si no cambia nada (por
+ejemplo, una sola forma simétrica en ese eje) no se crea entrada.
+
+![Voltear en horizontal](docs/capturas/16-voltear-horizontal.png)
 
 ### Grupos
 

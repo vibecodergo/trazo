@@ -119,6 +119,10 @@ Comandos ejecutados tras cada punto (Linux, Xvfb); el detalle de cada decisión 
 - **Punto 1, pegar en el mismo sitio (D17)**: `cargo test` → 194 pasadas, 0 fallidas
   (191 + 3 de interfaz); `cargo clippy --all-targets` → 0 avisos;
   `--capturas` → `CAPTURAS OK ... 15-menu-editar-pegar-en-sitio.png`.
+- **Punto 2, voltear (D18)**: `cargo test` → 202 pasadas, 0 fallidas (+5 en `ops`,
+  +4 de interfaz); `cargo clippy --all-targets` → 0 avisos; `--capturas` → `CAPTURAS OK
+  ... 16-voltear-horizontal.png` (`14-menu-objeto.png` regenerada con las dos entradas
+  nuevas).
 
 ## Qué no está implementado
 

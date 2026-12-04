@@ -4,8 +4,8 @@
 |-------|--------|--------|
 | Base en verde (`cargo test` 191, `clippy` sin avisos) | hecho | — |
 | AUDITORIA.md (antes) | hecho | — |
-| 1. Pegar en el mismo sitio | hecho, pendiente de revisión | 2819a69 |
-| 2. Voltear | pendiente | |
+| 1. Pegar en el mismo sitio | hecho, pendiente de revisión | 959674f |
+| 2. Voltear | hecho, pendiente de revisión | COMMIT2 |
 | 3. Búsqueda de capas | pendiente | |
 | 4. Rotación | pendiente | |
 | 5. Rejilla y ajuste | pendiente | |
