@@ -138,3 +138,27 @@ que es **hipótesis**.
 7. **Lista de capas virtualizada** con `ScrollArea::show_rows` y filas de altura fija (24 px). El renombrado en línea funciona igual mientras la fila está visible; si se desplaza la lista hasta ocultarla, el nombre provisional se conserva y se confirma o cancela al volver a ella (M4).
 8. **Salida del modo de humo**: tras escribir resultados el proceso termina con `std::process::exit(0)`. Con `ViewportCommand::Close`, bajo Xvfb, winit 0.30.13 a veces entra en pánico en `x11/window.rs` (`inner_position_physical`, `unwrap` de `translate_coords` con `BadWindow`), porque egui-winit 0.38 consulta `inner_position()` en cada frame (`update_viewport_info`). Trazo no pide la posición de la ventana; es un fallo de winit con una ventana ya destruida. La captura se toma antes de exportar para que la barra de estado no muestre rutas (M5).
 9. **Muestras de color con borde de contraste** (`TEXT_DIM`, 1 px, por fuera) y trazo de la elipse de la demo en `#4d6b3c` (M6).
+
+## D13. Tanda 2: APIs de egui/eframe 0.38 para portapapeles y teclado
+
+Diseño completo en `docs/tanda2/diseno.md`.
+
+### Verificado (código fuente en `~/.cargo/registry`)
+- `egui-winit-0.38.0/src/lib.rs:1140-1160`: con `clipboard_shortcuts` activo (valor
+  por defecto, `lib.rs:290`), Ctrl+X/C/V llegan como `egui::Event::Cut`, `Event::Copy`
+  y `Event::Paste(String)`, **no** como `Event::Key`. `Paste` solo se emite si el
+  texto del portapapeles no está vacío; si no hay texto, se intenta
+  `Event::PasteImage`.
+- `egui-winit-0.38.0/src/lib.rs:1254`: `OutputCommand::CopyText` (lo genera
+  `Context::copy_text`, `egui-0.38.0/src/context.rs:2014`) va a `Clipboard::set_text`.
+- `egui-winit-0.38.0/src/clipboard.rs`: sin la feature `clipboard`, `Clipboard`
+  guarda el texto en un `String` del propio proceso (respaldo), así que nada llega
+  al portapapeles del sistema.
+- `eframe-0.38.0/Cargo.toml:60`: `clipboard = ["egui-winit/clipboard"]`, que añade
+  `arboard` 3.7 y `smithay-clipboard` 0.7 (+6 crates en `Cargo.lock`). `arboard`
+  (`platform/linux/x11.rs:948`) lanza un hilo servidor al crear el portapapeles, y
+  `smithay-clipboard` (`worker.rs:20`) lanza un hilo trabajador.
+
+### Hipótesis
+- Bajo Xvfb, con la feature `portapapeles-sistema`, el SVG copiado se puede leer
+  con `xclip -o -selection clipboard`. No se comprueba en las pruebas automáticas.
