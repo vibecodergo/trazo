@@ -552,6 +552,20 @@ fn script() -> VecDeque<Step> {
         v
     }));
 
+    // 14 Menú Objeto con tres formas seleccionadas (Alinear y Distribuir activos).
+    q.push(act(|app| {
+        load(app, document(), true);
+        app.selection = ["Casa", "Sol", "Colina"]
+            .iter()
+            .map(|n| shape_id(app, n))
+            .collect();
+        vec![Step::Wait(0.4)]
+    }));
+    q.push(act(|_| {
+        let mut v = click(Pos2::new(150.0, 14.0));
+        v.extend(shot("14-menu-objeto.png"));
+        v
+    }));
     q.into()
 }
 

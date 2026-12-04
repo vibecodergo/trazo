@@ -1122,3 +1122,67 @@ fn copy_of_only_hidden_shapes_sends_no_empty_svg() {
     h.app.run_action(Action::Paste);
     assert_eq!(h.app.doc.shapes.len(), 4);
 }
+
+fn row_of_rects(n: usize) -> (Document, Vec<u64>) {
+    let mut d = Document::new();
+    let ids = (0..n)
+        .map(|i| {
+            d.add(
+                ShapeKind::Rect {
+                    rect: Rect::from_xywh(i as f32 * 40.0, (i * i) as f32 * 7.0, 20.0, 20.0),
+                },
+                Style::default(),
+            )
+        })
+        .collect();
+    (d, ids)
+}
+
+#[test]
+fn align_is_one_history_entry_and_undoes() {
+    let (d, ids) = row_of_rects(3);
+    let mut h = Harness::new(d);
+    h.app.selection = ids.clone();
+    let before = h.app.doc.clone();
+    h.app.run_action(Action::Align(ops::Align::Top));
+    h.frames(2);
+    assert!(h.app.doc.shapes.iter().all(|s| s.bounds().min.y == 0.0));
+    assert_eq!(h.app.history.undo.len(), 1);
+    assert_eq!(h.app.status.text, "Alineado arriba");
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.doc, before);
+    h.key(egui::Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert!(h.app.doc.shapes.iter().all(|s| s.bounds().min.y == 0.0));
+    // Repetir sin cambios no añade entradas.
+    h.app.run_action(Action::Align(ops::Align::Top));
+    assert_eq!(h.app.history.undo.len(), 1);
+    assert!(h.app.status.text.starts_with("Ya estaban alineadas"));
+}
+
+#[test]
+fn distribute_one_entry_and_disabled_with_two_units() {
+    let (mut d, ids) = row_of_rects(3);
+    d.get_mut(ids[1]).unwrap().kind = ShapeKind::Rect {
+        rect: Rect::from_xywh(30.0, 0.0, 20.0, 20.0),
+    };
+    let mut h = Harness::new(d);
+    h.app.selection = vec![ids[0], ids[1]];
+    assert!(h.app.can_align() && !h.app.can_distribute());
+    h.app.run_action(Action::Distribute(ops::Axis::Horizontal));
+    assert!(
+        h.app.history.undo.is_empty(),
+        "deshabilitada con 2 unidades"
+    );
+    h.app.selection = ids.clone();
+    assert!(h.app.can_distribute());
+    h.app.run_action(Action::Distribute(ops::Axis::Horizontal));
+    assert_eq!(h.app.history.undo.len(), 1);
+    assert_eq!(h.app.doc.get(ids[1]).unwrap().bounds().min.x, 40.0);
+    assert_eq!(h.app.status.text, "Distribuido horizontalmente");
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.doc.get(ids[1]).unwrap().bounds().min.x, 30.0);
+    // Un grupo seleccionado entero cuenta como una unidad.
+    h.app.selection = ids.clone();
+    h.app.run_action(Action::Group);
+    assert!(!h.app.can_align());
+}

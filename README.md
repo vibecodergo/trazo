@@ -186,6 +186,19 @@ del sistema no sale de Trazo (solo se pega dentro de la aplicación). Compilando
 `cargo build --release --features portapapeles-sistema` queda en el portapapeles del
 sistema como texto SVG; esa opción añade dependencias y hilos de fondo (ver D15).
 
+### Alinear y distribuir
+
+El menú **Objeto** alinea (izquierda, centro horizontal, derecha, arriba, centro
+vertical, abajo) y distribuye (horizontal o verticalmente) la selección. Cada grupo
+seleccionado cuenta como una unidad y se mueve como bloque; cada forma suelta es otra.
+Las formas ocultas o bloqueadas no cuentan ni se mueven. Alinear necesita 2 o más
+unidades y se hace respecto al rectángulo que las contiene; Distribuir necesita 3 o
+más, deja fijas la primera y la última y reparte las demás con huecos iguales. Las
+entradas se desactivan cuando no aplican; cada operación es una entrada del historial.
+No tienen atajos de teclado.
+
+![Menú Objeto](docs/capturas/14-menu-objeto.png)
+
 ### Grupos
 
 Con dos o más formas seleccionadas, Ctrl+G (o Editar → Agrupar) las reúne en un
@@ -243,7 +256,6 @@ Estas funciones no existen en esta versión:
   relleno y el trazo son colores sólidos; el canal alfa del color sí se respeta.
 - **Opciones de trazo**: discontinuo, extremos, uniones y alineación del trazo.
 - **Guías, reglas, rejilla y ajuste** (snap).
-- **Alinear y distribuir**.
 - **Operaciones booleanas** entre formas.
 - **Importar SVG** u otros formatos; solo se abre `.trazo.json`.
 - **Selector de archivos nativo**: abrir, guardar y exportar usan un diálogo propio

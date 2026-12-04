@@ -80,18 +80,43 @@ bajo Xvfb.
 
 Holgado para un equipo de 8 GB de RAM.
 
+## Tanda 2: grupos, portapapeles, alinear y distribuir
+
+Comandos ejecutados sobre el commit final de la tanda (Linux, Xvfb):
+
+```
+$ cargo test
+unittests src/lib.rs     test result: ok. 119 passed; 0 failed
+tests/camera.rs          test result: ok. 5 passed; 0 failed
+tests/export.rs          test result: ok. 12 passed; 0 failed
+tests/geometry.rs        test result: ok. 8 passed; 0 failed
+tests/hit_testing.rs     test result: ok. 12 passed; 0 failed
+tests/serialization.rs   test result: ok. 12 passed; 0 failed
+tests/smoke.rs           test result: ok. 3 passed; 0 failed
+tests/transforms.rs      test result: ok. 12 passed; 0 failed
+tests/undo_redo.rs       test result: ok. 5 passed; 0 failed
+(src/main.rs y doc-tests: 0 pruebas)
+$ cargo clippy --all-targets                                          → 0 avisos
+$ cargo clippy --all-targets --features portapapeles-sistema          → 0 avisos
+$ xvfb-run -a -s "-screen 0 1280x800x24" cargo run --release -- --capturas docs/capturas
+CAPTURAS OK 01-vista-general.png ... 13-grupo-seleccionado.png ... 14-menu-objeto.png
+```
+
+Total de pruebas: **188 pasadas, 0 fallidas** (antes de la tanda, 151).
+
+- **Grupos** (D14): `schema_version` 2 con migración desde 1 (`tests/fixtures/ejemplo-v1.trazo.json`).
+- **Portapapeles** (D15): interno; el del sistema es la feature opcional `portapapeles-sistema`.
+- **Alinear y distribuir** (D16): menú «Objeto».
+
 ## Qué no está implementado
 
 Está listado en `README.md` → «No implementado». Lo principal:
 - Editar los nodos de una ruta ya creada.
 - Rotación.
-- Grupos.
-- Portapapeles.
 - Texto.
 - Degradados y efectos.
 - Opciones de trazo (discontinuo, extremos, uniones).
 - Guías, rejilla y ajuste.
-- Alinear y distribuir.
 - Operaciones booleanas.
 - Importar SVG.
 - Selector de archivos nativo: se usa un diálogo propio con un campo de ruta.

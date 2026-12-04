@@ -241,3 +241,22 @@ Verificaciones de APIs en D13; diseño en `docs/tanda2/diseno.md` (sección B).
 8. Cortar, igual que Suprimir, actúa también sobre formas bloqueadas elegidas desde
    Capas (comportamiento previo de Suprimir). `paste_offset` solo compara la primera
    forma del portapapeles con las del documento.
+
+## D16. Alinear y distribuir (tanda 2, punto C)
+
+1. **Unidades**: cada grupo presente en la selección es una unidad (bbox de sus
+   miembros seleccionados, visibles y desbloqueados) y cada forma suelta, otra. Las
+   ocultas, bloqueadas e inexistentes no cuentan ni se mueven (`ops::align_unit_count`).
+2. **`ops::align(doc, ids, Align) -> bool`**: ≥ 2 unidades, respecto al bbox geométrico
+   (sin trazo, como `selection_bounds` y los tiradores) de las unidades. Seis modos
+   (`Left`, `CenterH`, `Right`, `Top`, `CenterV`, `Bottom`). Mueve con `translate`.
+3. **`ops::distribute(doc, ids, Axis) -> bool`**: ≥ 3 unidades, ordenadas por su
+   mínimo en el eje (empate: centro, luego orden del documento); la primera y la última
+   no se mueven y los huecos son iguales (pueden ser negativos si se solapan).
+4. Ambas devuelven si algo se movió (tolerancia 1e-4). Si no cambia nada no se crea
+   entrada de historial y la barra de estado dice «Ya estaban alineadas/distribuidas».
+5. **Interfaz**: menú nuevo «Objeto» con ocho entradas, deshabilitadas con
+   `can_align` / `can_distribute`; `Action::Align(..)`/`Action::Distribute(..)`; una
+   entrada de historial por operación vía `edit()`. Sin atajos de teclado.
+6. Captura `14-menu-objeto.png`. Como la barra superior ahora muestra «Objeto», se
+   regeneraron todas las capturas (el único cambio visible en las demás es esa palabra).

@@ -90,6 +90,8 @@ pub enum Action {
     Paste,
     Group,
     Ungroup,
+    Align(ops::Align),
+    Distribute(ops::Axis),
     SelectAll,
     Escape,
     Enter,
@@ -437,6 +439,17 @@ impl TrazoApp {
         self.clipboard = clip;
     }
 
+    /// Alinear aplica con 2 o más unidades (grupos o formas sueltas, visibles y
+    /// desbloqueadas) en la selección.
+    pub fn can_align(&self) -> bool {
+        ops::align_unit_count(&self.doc, &self.selection) >= 2
+    }
+
+    /// Distribuir aplica con 3 o más unidades.
+    pub fn can_distribute(&self) -> bool {
+        ops::align_unit_count(&self.doc, &self.selection) >= 3
+    }
+
     pub fn run_action(&mut self, action: Action) {
         match action {
             Action::New => {
@@ -530,6 +543,42 @@ impl TrazoApp {
                         self.set_status("Grupo deshecho");
                     }
                     self.commit_pending();
+                }
+            }
+            Action::Align(how) => {
+                if self.can_align() {
+                    let ids = self.selection.clone();
+                    let changed = ops::align(self.edit(), &ids, how);
+                    self.commit_pending();
+                    let (done, already) = match how {
+                        ops::Align::Left => ("Alineado a la izquierda", "izquierda"),
+                        ops::Align::CenterH => ("Centrado horizontalmente", "centro"),
+                        ops::Align::Right => ("Alineado a la derecha", "derecha"),
+                        ops::Align::Top => ("Alineado arriba", "arriba"),
+                        ops::Align::CenterV => ("Centrado verticalmente", "centro"),
+                        ops::Align::Bottom => ("Alineado abajo", "abajo"),
+                    };
+                    if changed {
+                        self.set_status(done);
+                    } else {
+                        self.set_status(format!("Ya estaban alineadas ({already})"));
+                    }
+                }
+            }
+            Action::Distribute(axis) => {
+                if self.can_distribute() {
+                    let ids = self.selection.clone();
+                    let changed = ops::distribute(self.edit(), &ids, axis);
+                    self.commit_pending();
+                    let dir = match axis {
+                        ops::Axis::Horizontal => "horizontalmente",
+                        ops::Axis::Vertical => "verticalmente",
+                    };
+                    if changed {
+                        self.set_status(format!("Distribuido {dir}"));
+                    } else {
+                        self.set_status(format!("Ya estaban distribuidas {dir}"));
+                    }
                 }
             }
             Action::SelectAll => {
@@ -777,6 +826,37 @@ impl TrazoApp {
                 {
                     actions.push(Action::FitView);
                     ui.close();
+                }
+            });
+            ui.menu_button("Objeto", |ui| {
+                let align_items = [
+                    ("Alinear a la izquierda", ops::Align::Left),
+                    ("Centrar horizontalmente", ops::Align::CenterH),
+                    ("Alinear a la derecha", ops::Align::Right),
+                    ("Alinear arriba", ops::Align::Top),
+                    ("Centrar verticalmente", ops::Align::CenterV),
+                    ("Alinear abajo", ops::Align::Bottom),
+                ];
+                let can_align = self.can_align();
+                for (label, how) in align_items {
+                    if ui
+                        .add_enabled(can_align, egui::Button::new(label))
+                        .clicked()
+                    {
+                        actions.push(Action::Align(how));
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let can_dist = self.can_distribute();
+                for (label, axis) in [
+                    ("Distribuir horizontalmente", ops::Axis::Horizontal),
+                    ("Distribuir verticalmente", ops::Axis::Vertical),
+                ] {
+                    if ui.add_enabled(can_dist, egui::Button::new(label)).clicked() {
+                        actions.push(Action::Distribute(axis));
+                        ui.close();
+                    }
                 }
             });
             ui.add_space(12.0);

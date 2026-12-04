@@ -51,7 +51,7 @@ Estado: las fases 0 a 8 del `PLAN.md` están hechas, con revisión del superviso
 Lo que NO hace (ver «No implementado» en el README): editar nodos de una ruta ya
 creada, rotación, portapapeles del sistema (hay uno interno, D15; Ctrl+D también duplica), texto, degradados,
 opacidad por forma, efectos, discontinuos y extremos de trazo, guías, rejilla, ajuste,
-alinear y distribuir, booleanas, importar SVG, selector de archivos nativo (hay un
+booleanas, importar SVG, selector de archivos nativo (hay un
 diálogo propio con campo de ruta, D5), varios documentos, archivos recientes,
 autoguardado, preferencias y tema claro. Fuera de alcance: colaboración, componentes,
 auto-layout, plugins, texto avanzado y nube.
@@ -287,15 +287,9 @@ cambio de modelo o esquema, y pruebas.
    `export_svg::selection_svg`. Copiar manda siempre el SVG con `ctx.copy_text`
    (`copy_text_out`, enviado al final de `show_ui`). Feature opcional
    `portapapeles-sistema` (`eframe/clipboard`).
-5. **Alinear y distribuir.** Alinear a la selección o a la mesa; distribuir horizontal
-   y verticalmente.
-   - Archivos: `src/ops.rs` (`align(doc, ids, Align, to_artboard)`, `distribute`),
-     `src/app/panels.rs` (botones en Propiedades con varias formas seleccionadas),
-     `src/app/icons.rs` (iconos nuevos), `README`.
-   - Modelo/esquema: ninguno.
-   - Pruebas: cada modo de alineación sobre bounds conocidos; distribuir con 3 o más
-     formas deja huecos iguales; las bloqueadas se omiten; una sola entrada de historial;
-     con una sola forma, alinear a la mesa funciona y distribuir queda desactivado.
+5. **Alinear y distribuir** (hecho, D16): `ops::{align, distribute}` con unidades (grupo =
+   una unidad), `Action::Align(ops::Align)`/`Action::Distribute(ops::Axis)` y menú
+   «Objeto». Siguientes en la hoja de ruta: guías, ajuste (snap) y rotación.
 6. **Rejilla y ajuste (snap).** Rejilla visible opcional y ajuste al mover, escalar y
    dibujar.
    - Archivos: `src/app/mod.rs` (estado `grid_size`, `snap`), `src/app/canvas.rs`

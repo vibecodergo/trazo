@@ -246,6 +246,147 @@ pub fn duplicate(doc: &mut Document, ids: &[u64], offset: Vec2) -> Vec<u64> {
         .collect()
 }
 
+/// Alineación de varias unidades respecto al rectángulo que las contiene.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    CenterH,
+    Right,
+    Top,
+    CenterV,
+    Bottom,
+}
+
+/// Eje de una distribución.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    Horizontal,
+    Vertical,
+}
+
+/// Diferencias menores que esto no cuentan como movimiento.
+const MOVE_EPS: f32 = 1e-4;
+
+/// Unidades de alineado: cada grupo presente en `ids` es una unidad (sus miembros
+/// seleccionados) y cada forma suelta es otra. Se ignoran las ocultas, las
+/// bloqueadas y los ids inexistentes. Orden: el del documento (por la primera
+/// forma de cada unidad). Cada unidad lleva sus ids y su bbox geométrico.
+fn align_units(doc: &Document, ids: &[u64]) -> Vec<(Vec<u64>, Rect)> {
+    let mut units: Vec<(Option<u64>, Vec<u64>, Rect)> = Vec::new();
+    for s in doc
+        .shapes
+        .iter()
+        .filter(|s| s.visible && !s.locked && contains(ids, s.id))
+    {
+        let b = s.bounds();
+        match s
+            .group
+            .and_then(|g| units.iter_mut().find(|u| u.0 == Some(g)))
+        {
+            Some(u) => {
+                u.1.push(s.id);
+                u.2 = u.2.union(&b);
+            }
+            None => units.push((s.group, vec![s.id], b)),
+        }
+    }
+    units.into_iter().map(|(_, ids, b)| (ids, b)).collect()
+}
+
+/// Número de unidades de alineado de `ids` (ver `align`): lo que decide si Alinear
+/// (≥ 2) y Distribuir (≥ 3) aplican.
+pub fn align_unit_count(doc: &Document, ids: &[u64]) -> usize {
+    align_units(doc, ids).len()
+}
+
+fn axis_range(r: &Rect, axis: Axis) -> (f32, f32) {
+    match axis {
+        Axis::Horizontal => (r.min.x, r.max.x),
+        Axis::Vertical => (r.min.y, r.max.y),
+    }
+}
+
+fn axis_vec(axis: Axis, d: f32) -> Vec2 {
+    match axis {
+        Axis::Horizontal => Vec2::new(d, 0.0),
+        Axis::Vertical => Vec2::new(0.0, d),
+    }
+}
+
+/// Alinea las unidades (grupos y formas sueltas, visibles y desbloqueadas) entre
+/// sí, respecto al rectángulo que las contiene. Requiere al menos 2 unidades;
+/// un grupo se mueve como bloque. Devuelve `true` si algo se movió.
+pub fn align(doc: &mut Document, ids: &[u64], how: Align) -> bool {
+    let units = align_units(doc, ids);
+    if units.len() < 2 {
+        return false;
+    }
+    let total = units
+        .iter()
+        .map(|u| u.1)
+        .reduce(|a, b| a.union(&b))
+        .unwrap();
+    let mut changed = false;
+    for (members, b) in &units {
+        let delta = match how {
+            Align::Left => Vec2::new(total.min.x - b.min.x, 0.0),
+            Align::Right => Vec2::new(total.max.x - b.max.x, 0.0),
+            Align::CenterH => Vec2::new(total.center().x - b.center().x, 0.0),
+            Align::Top => Vec2::new(0.0, total.min.y - b.min.y),
+            Align::Bottom => Vec2::new(0.0, total.max.y - b.max.y),
+            Align::CenterV => Vec2::new(0.0, total.center().y - b.center().y),
+        };
+        if delta.x.abs() > MOVE_EPS || delta.y.abs() > MOVE_EPS {
+            translate(doc, members, delta);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Reparte las unidades a lo largo de `axis` con huecos iguales. Requiere al menos
+/// 3 unidades; se ordenan por su posición en el eje (empate: por centro y luego por
+/// orden del documento), la primera y la última no se mueven. Devuelve `true` si
+/// algo se movió.
+pub fn distribute(doc: &mut Document, ids: &[u64], axis: Axis) -> bool {
+    let mut units = align_units(doc, ids);
+    let n = units.len();
+    if n < 3 {
+        return false;
+    }
+    let key = |u: &(Vec<u64>, Rect)| {
+        let (lo, hi) = axis_range(&u.1, axis);
+        (lo, (lo + hi) * 0.5)
+    };
+    // `sort_by` es estable: el empate final conserva el orden del documento.
+    units.sort_by(|a, b| {
+        let (ka, kb) = (key(a), key(b));
+        ka.0.total_cmp(&kb.0).then(ka.1.total_cmp(&kb.1))
+    });
+    let first_hi = axis_range(&units[0].1, axis).1;
+    let last_lo = axis_range(&units[n - 1].1, axis).0;
+    let sizes: f32 = units[1..n - 1]
+        .iter()
+        .map(|u| {
+            let (lo, hi) = axis_range(&u.1, axis);
+            hi - lo
+        })
+        .sum();
+    let gap = (last_lo - first_hi - sizes) / (n - 1) as f32;
+    let mut cursor = first_hi + gap;
+    let mut changed = false;
+    for (members, b) in &units[1..n - 1] {
+        let (lo, hi) = axis_range(b, axis);
+        let d = cursor - lo;
+        if d.abs() > MOVE_EPS {
+            translate(doc, members, axis_vec(axis, d));
+            changed = true;
+        }
+        cursor += hi - lo + gap;
+    }
+    changed
+}
+
 /// Copia (clona) las formas indicadas que existan, en orden z (fondo a frente).
 /// No modifica el documento; el resultado es lo que guarda el portapapeles.
 pub fn copy_shapes(doc: &Document, ids: &[u64]) -> Vec<Shape> {
@@ -794,5 +935,167 @@ mod tests {
         assert_eq!(paste_offset(&d, &[]), Vec2::ZERO);
         assert!(paste(&mut d, &[], Vec2::ZERO).is_empty());
         assert_eq!(d, snap);
+    }
+
+    fn rects(specs: &[(f32, f32, f32, f32)]) -> (Document, Vec<u64>) {
+        let mut d = Document::new();
+        let ids = specs
+            .iter()
+            .map(|&(x, y, w, h)| {
+                d.add(
+                    ShapeKind::Rect {
+                        rect: Rect::from_xywh(x, y, w, h),
+                    },
+                    Style::default(),
+                )
+            })
+            .collect();
+        (d, ids)
+    }
+
+    fn bb(d: &Document, id: u64) -> Rect {
+        d.get(id).unwrap().bounds()
+    }
+
+    #[test]
+    fn six_alignments() {
+        // A 10x10 en (0,0) y B 20x40 en (30,20): el rectángulo total es (0,0)-(50,60).
+        let spec = [(0.0, 0.0, 10.0, 10.0), (30.0, 20.0, 20.0, 40.0)];
+        // (alineación, min de A, min de B)
+        let cases = [
+            (Align::Left, (0.0, 0.0), (0.0, 20.0)),
+            (Align::Right, (40.0, 0.0), (30.0, 20.0)),
+            (Align::CenterH, (20.0, 0.0), (15.0, 20.0)),
+            (Align::Top, (0.0, 0.0), (30.0, 0.0)),
+            (Align::Bottom, (0.0, 50.0), (30.0, 20.0)),
+            (Align::CenterV, (0.0, 25.0), (30.0, 10.0)),
+        ];
+        for (how, a, b) in cases {
+            let (mut d, ids) = rects(&spec);
+            assert!(align(&mut d, &ids, how), "{how:?}");
+            assert_eq!(bb(&d, ids[0]).min, Vec2::new(a.0, a.1), "A {how:?}");
+            assert_eq!(bb(&d, ids[1]).min, Vec2::new(b.0, b.1), "B {how:?}");
+            // Ya alineado: segunda vez no cambia nada.
+            assert!(!align(&mut d, &ids, how), "{how:?} repetido");
+        }
+    }
+
+    #[test]
+    fn align_needs_two_units_and_ignores_locked_hidden() {
+        let (mut d, ids) = rects(&[
+            (0.0, 0.0, 10.0, 10.0),
+            (30.0, 0.0, 10.0, 10.0),
+            (60.0, 0.0, 10.0, 10.0),
+        ]);
+        let snap = d.clone();
+        assert!(!align(&mut d, &[ids[0]], Align::Top));
+        assert!(!align(&mut d, &[], Align::Top));
+        // Con una bloqueada y otra oculta solo queda 1 unidad válida.
+        d.get_mut(ids[1]).unwrap().locked = true;
+        d.get_mut(ids[2]).unwrap().visible = false;
+        assert!(!align(&mut d, &ids, Align::Left));
+        assert_eq!(
+            d.shapes.iter().map(|s| s.kind.clone()).collect::<Vec<_>>(),
+            snap.shapes
+                .iter()
+                .map(|s| s.kind.clone())
+                .collect::<Vec<_>>()
+        );
+        // La bloqueada no cuenta para el rectángulo ni se mueve.
+        let (mut d, ids) = rects(&[
+            (10.0, 0.0, 10.0, 10.0),
+            (50.0, 5.0, 10.0, 10.0),
+            (200.0, 0.0, 10.0, 10.0),
+        ]);
+        d.get_mut(ids[2]).unwrap().locked = true;
+        assert!(align(&mut d, &ids, Align::Left));
+        assert_eq!(bb(&d, ids[1]).min.x, 10.0);
+        assert_eq!(bb(&d, ids[2]).min.x, 200.0);
+    }
+
+    #[test]
+    fn group_aligns_as_block() {
+        let (mut d, ids) = rects(&[
+            (100.0, 0.0, 10.0, 10.0),
+            (130.0, 20.0, 10.0, 10.0),
+            (0.0, 50.0, 10.0, 10.0),
+        ]);
+        group(&mut d, &[ids[0], ids[1]]).unwrap();
+        assert!(align(&mut d, &ids, Align::Left));
+        // El grupo entero se desplaza -100; las posiciones relativas siguen igual.
+        assert_eq!(bb(&d, ids[0]).min, Vec2::new(0.0, 0.0));
+        assert_eq!(bb(&d, ids[1]).min, Vec2::new(30.0, 20.0));
+        assert_eq!(bb(&d, ids[2]).min.x, 0.0);
+        // Un grupo con un solo miembro seleccionado cuenta como una unidad.
+        let (mut d, ids) = rects(&[
+            (0.0, 0.0, 5.0, 5.0),
+            (20.0, 0.0, 5.0, 5.0),
+            (40.0, 9.0, 5.0, 5.0),
+        ]);
+        group(&mut d, &[ids[0], ids[1]]).unwrap();
+        assert!(align(&mut d, &[ids[1], ids[2]], Align::Top));
+        assert_eq!(bb(&d, ids[1]).min.y, 0.0);
+        assert_eq!(bb(&d, ids[2]).min.y, 0.0);
+    }
+
+    #[test]
+    fn distribute_equal_gaps_and_fixed_ends() {
+        let (mut d, ids) = rects(&[
+            (0.0, 0.0, 10.0, 10.0),
+            (15.0, 0.0, 20.0, 10.0),
+            (40.0, 0.0, 10.0, 10.0),
+            (100.0, 0.0, 30.0, 10.0),
+        ]);
+        assert!(distribute(&mut d, &ids, Axis::Horizontal));
+        let r: Vec<Rect> = ids.iter().map(|&i| bb(&d, i)).collect();
+        assert_eq!(r[0].min.x, 0.0);
+        assert_eq!(r[3].min.x, 100.0);
+        // Huecos: (130 - 0 - (10+20+10+30)) / 3 = 20.
+        let g1 = r[1].min.x - r[0].max.x;
+        let g2 = r[2].min.x - r[1].max.x;
+        let g3 = r[3].min.x - r[2].max.x;
+        assert!((g1 - 20.0).abs() < 1e-4 && (g2 - g1).abs() < 1e-4 && (g3 - g1).abs() < 1e-4);
+        assert!(!distribute(&mut d, &ids, Axis::Horizontal), "ya repartido");
+    }
+
+    #[test]
+    fn distribute_vertical_orders_by_position_not_selection() {
+        let (mut d, ids) = rects(&[
+            (0.0, 90.0, 10.0, 10.0),
+            (0.0, 0.0, 10.0, 10.0),
+            (0.0, 20.0, 10.0, 10.0),
+        ]);
+        // ids[1] arriba, ids[2] en medio, ids[0] abajo.
+        assert!(distribute(&mut d, &ids, Axis::Vertical));
+        assert_eq!(bb(&d, ids[1]).min.y, 0.0);
+        assert_eq!(bb(&d, ids[2]).min.y, 45.0);
+        assert_eq!(bb(&d, ids[0]).min.y, 90.0);
+    }
+
+    #[test]
+    fn distribute_needs_three_units_and_moves_group_whole() {
+        let (mut d, ids) = rects(&[(0.0, 0.0, 10.0, 10.0), (50.0, 0.0, 10.0, 10.0)]);
+        assert!(!distribute(&mut d, &ids, Axis::Horizontal));
+        let (mut d, ids) = rects(&[
+            (0.0, 0.0, 10.0, 10.0),
+            (12.0, 0.0, 10.0, 10.0),
+            (22.0, 0.0, 10.0, 10.0),
+            (100.0, 0.0, 10.0, 10.0),
+        ]);
+        // Los dos del medio son un grupo (una unidad): solo hay 3 unidades.
+        group(&mut d, &[ids[1], ids[2]]).unwrap();
+        assert!(distribute(&mut d, &ids, Axis::Horizontal));
+        // Grupo de ancho 20 (12..32): hueco = (100 - 10 - 20) / 2 = 35 -> empieza en 45.
+        assert_eq!(bb(&d, ids[1]).min.x, 45.0);
+        assert_eq!(bb(&d, ids[2]).min.x, 55.0, "posición relativa intacta");
+        // Bloqueadas: no cuentan (quedan 2 unidades) ni se mueven.
+        let (mut d, ids) = rects(&[
+            (0.0, 0.0, 10.0, 10.0),
+            (12.0, 0.0, 10.0, 10.0),
+            (100.0, 0.0, 10.0, 10.0),
+        ]);
+        d.get_mut(ids[1]).unwrap().locked = true;
+        assert!(!distribute(&mut d, &ids, Axis::Horizontal));
+        assert_eq!(bb(&d, ids[1]).min.x, 12.0);
     }
 }
