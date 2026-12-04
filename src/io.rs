@@ -95,8 +95,8 @@ pub fn from_json(s: &str) -> Result<Document, IoError> {
 
 /// Comprueba invariantes del documento y repara `next_id` para que sea mayor que
 /// todos los ids; normaliza rectángulos invertidos. Errores: ids duplicados o 0,
-/// grosor de trazo no finito o
-/// negativo, coordenadas no finitas, tamaño de mesa no positivo.
+/// grosor de trazo no finito o negativo, coordenadas no finitas, tamaño de mesa
+/// no positivo.
 pub fn validate_and_repair(doc: &mut Document) -> Result<(), IoError> {
     let bad = |m: String| Err(IoError::InvalidDocument(m));
     if !(doc.width.is_finite() && doc.width > 0.0 && doc.height.is_finite() && doc.height > 0.0) {
