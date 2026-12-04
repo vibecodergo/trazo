@@ -457,6 +457,10 @@ quedar fuera de la rejilla.
    (descarta guías que traiga una v1/v2 por error); fixture `ejemplo-v2.trazo.json` y
    prueba de que abre, conserva los grupos y se guarda como v3 sin campo `guides`.
 3. `validate_and_repair` descarta las guías no finitas sin error (no son datos de dibujo).
+3b. **Limitación**: una guía no finita (NaN o infinito) que llegara a guardarse se escribiría
+   como `null` en el JSON y ese archivo no se reabriría (`serde` no la lee como `f32`). No es
+   alcanzable desde la interfaz (las guías salen de posiciones de ratón finitas); el descarte
+   de `validate_and_repair` solo cubre guías ya en memoria.
 4. Las guías no entran en el SVG ni en el PNG: ambos exportadores solo recorren las
    formas (prueba en la parte de interfaz).
 

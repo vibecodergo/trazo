@@ -2200,12 +2200,10 @@ fn snap_to_guides_for_create_move_and_resize() {
     h.frames(2);
     h.drag_world(Vec2::new(220.0, 150.0), Vec2::new(150.0, 200.0));
     let b = h.app.doc.get(id).unwrap().bounds();
-    assert!(
-        [b.min.x, b.max.x, b.center().x]
-            .iter()
-            .any(|v| close(*v, 153.0, 0.01)),
-        "{b:?}"
-    );
+    // El centro (226,5 − 70 ≈ 156,5) es lo más cercano a la guía x = 153 (3,5 frente a
+    // los ≥ 40 de los bordes) y es el que salta a ella.
+    assert!(close(b.center().x, 153.0, 0.01), "{b:?}");
+    assert!(close(b.width(), 147.0, 0.01), "el tamaño no cambia: {b:?}");
     // Sin la opción activada o con Alt no se ajusta.
     let mut h2 = Harness::new(d);
     h2.app.set_tool(Tool::Rect);
@@ -2228,7 +2226,6 @@ fn resize_snaps_the_dragged_edge_to_a_guide() {
     h.drag_world(Vec2::new(300.0, 200.0), Vec2::new(330.0, 200.0));
     let b = h.app.doc.get(id).unwrap().bounds();
     assert!(close(b.max.x, 333.0, 0.01), "{b:?}");
-    h.app.history.undo.clear();
 }
 
 #[test]
@@ -2288,8 +2285,11 @@ fn resize_with_shift_keeps_ratio_and_snaps_the_dragged_point() {
         "se mantiene la proporción: {b:?}"
     );
     // El punto del tirador se ajustó a la rejilla antes de aplicar la proporción:
-    // x 343 → 340, y 202 → 200; con proporción 2:1 manda el eje mayor.
-    assert!(snapped(b.max.x) || snapped(b.max.y), "{b:?}");
+    // (343, 202) → (340, 200); con 2:1 manda el eje mayor (x): ancho 240, alto 120.
+    assert!(
+        close(b.max.x, 340.0, 0.05) && close(b.max.y, 220.0, 0.05),
+        "{b:?}"
+    );
     assert_eq!(h.app.history.undo.len(), 1);
 }
 
@@ -2313,12 +2313,27 @@ fn cursor_priority_matches_click_priority_handles_before_guides() {
         canvas::cursor_for_test(&h.app, on_guide),
         egui::CursorIcon::ResizeVertical
     );
-    // Bajo una regla visible no hay cursor de guía.
-    h.app.grid.rulers = true;
-    h.app.doc.guides = vec![guide(GuideAxis::Vertical, 0.0)];
+    // Con otra herramienta las guías no se mueven: tampoco hay cursor de guía.
+    h.app.tool = Tool::Rect;
+    assert_ne!(
+        canvas::cursor_for_test(&h.app, on_guide),
+        egui::CursorIcon::ResizeVertical
+    );
+    h.app.tool = Tool::Select;
+    // Una guía vertical justo bajo la franja de la regla izquierda: con las reglas
+    // ocultas el cursor es de guía; con ellas visibles, no (la regla manda).
+    let pos = h.app.camera.screen_to_world(Vec2::new(9.0, 300.0)).x;
+    h.app.doc.guides = vec![guide(GuideAxis::Vertical, pos)];
+    h.app.selection.clear();
+    let under = h.app.canvas.origin + egui::vec2(9.0, 300.0);
+    h.app.grid.rulers = false;
     h.frames(2);
-    let o = h.app.canvas.origin;
-    let under = o + egui::vec2(9.0, 300.0);
+    assert_eq!(
+        canvas::cursor_for_test(&h.app, under),
+        egui::CursorIcon::ResizeHorizontal
+    );
+    h.app.grid.rulers = true;
+    h.frames(2);
     assert_ne!(
         canvas::cursor_for_test(&h.app, under),
         egui::CursorIcon::ResizeHorizontal

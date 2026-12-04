@@ -573,7 +573,10 @@ fn hover_cursor(app: &TrazoApp, view: &View, hover: Option<Pos2>) -> CursorIcon 
     // nunca una guía.
     let in_ruler =
         app.grid.rulers && (h.y < view.origin.y + RULER_PX || h.x < view.origin.x + RULER_PX);
-    if !in_ruler && let Some(i) = hit_guide(app, view, h) {
+    if app.tool == Tool::Select
+        && !in_ruler
+        && let Some(i) = hit_guide(app, view, h)
+    {
         return match app.doc.guides[i].axis {
             GuideAxis::Horizontal => CursorIcon::ResizeVertical,
             GuideAxis::Vertical => CursorIcon::ResizeHorizontal,
