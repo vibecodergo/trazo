@@ -715,7 +715,15 @@ fn move_uses_layer_cache_and_matches_full_render() {
     };
     let full = crate::render::render_document(&h.app.doc, &cam, key.size.0, key.size.1, true);
     let composed = canvas::rasterize_for_test(&mut h.app, &cam, &key);
-    assert!(composed.data() == full.data());
+    // Componer la capa superior (source-over) solo difiere por redondeo de 8 bits.
+    let max_diff = composed
+        .data()
+        .iter()
+        .zip(full.data())
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap();
+    assert!(max_diff <= 2, "diferencia máxima {max_diff}");
     h.button(pb, false);
     h.frames(1);
     assert_eq!(h.app.history.undo.len(), 1);

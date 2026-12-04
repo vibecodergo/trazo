@@ -76,15 +76,21 @@ pub struct CanvasState {
     pub(super) layer_cache: Option<LayerCache>,
 }
 
-/// Formas por debajo de la selección ya rasterizadas, válidas durante un gesto
-/// de mover/escalar con la cámara quieta.
+/// Formas por debajo y por encima de la selección ya rasterizadas, válidas
+/// durante un gesto de mover/escalar con la cámara quieta.
 pub(super) struct LayerCache {
     serial: u64,
     offset: (f32, f32),
     zoom: f32,
     size: (u32, u32),
     pub(super) split: usize,
+    /// Índice siguiente a la forma seleccionada más alta.
+    top: usize,
+    /// Formas por debajo de la selección más baja, con fondo.
     pixmap: tiny_skia::Pixmap,
+    /// Formas por encima de la selección más alta (transparente), se componen
+    /// encima con source-over.
+    above: Option<tiny_skia::Pixmap>,
 }
 
 /// Tiempo sin rueda tras el que se re-rasteriza a la nueva escala.
@@ -368,8 +374,8 @@ pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
     }
 }
 
-/// Rasteriza el documento. Durante mover/escalar reutiliza un pixmap con las
-/// formas que quedan por debajo de la selección y solo dibuja encima el resto.
+/// Rasteriza el documento. Durante mover/escalar reutiliza dos pixmaps (formas por
+/// debajo y por encima del rango seleccionado) y solo rasteriza ese rango.
 fn rasterize(app: &mut TrazoApp, cam_px: &Camera, key: &RenderKey) -> tiny_skia::Pixmap {
     let (w, h) = key.size;
     let in_edit_gesture = matches!(
@@ -380,37 +386,49 @@ fn rasterize(app: &mut TrazoApp, cam_px: &Camera, key: &RenderKey) -> tiny_skia:
         app.canvas.layer_cache = None;
         return render::render_document(&app.doc, cam_px, w, h, true);
     }
-    let split = app
+    let idx: Vec<usize> = app
         .selection
         .iter()
         .filter_map(|id| app.doc.index_of(*id))
-        .min()
-        .unwrap_or(app.doc.shapes.len());
+        .collect();
+    let n = app.doc.shapes.len();
+    let split = idx.iter().copied().min().unwrap_or(n);
+    let top = idx.iter().map(|i| i + 1).max().unwrap_or(n);
     let valid = app.canvas.layer_cache.as_ref().is_some_and(|c| {
         c.serial == app.canvas.gesture_serial
             && c.offset == key.offset
             && c.zoom == key.zoom
             && c.size == key.size
             && c.split == split
+            && c.top == top
     });
     if !valid {
+        let below = render::render_layers(&app.doc, cam_px, w, h, true, 0..split);
+        let above = (top < n).then(|| render::render_layers(&app.doc, cam_px, w, h, false, top..n));
         app.canvas.layer_cache = Some(LayerCache {
             serial: app.canvas.gesture_serial,
             offset: key.offset,
             zoom: key.zoom,
             size: key.size,
             split,
-            pixmap: render::render_layers(&app.doc, cam_px, w, h, true, 0..split),
+            top,
+            pixmap: below,
+            above,
         });
     }
-    let mut pm = app
-        .canvas
-        .layer_cache
-        .as_ref()
-        .expect("caché")
-        .pixmap
-        .clone();
-    render::draw_layers(&mut pm, &app.doc, cam_px, split..app.doc.shapes.len());
+    let cache = app.canvas.layer_cache.as_ref().expect("caché");
+    let mut pm = cache.pixmap.clone();
+    render::draw_layers(&mut pm, &app.doc, cam_px, split..top);
+    if let Some(above) = &cache.above {
+        pm.draw_pixmap(
+            0,
+            0,
+            above.as_ref(),
+            &tiny_skia::PixmapPaint::default(),
+            tiny_skia::Transform::identity(),
+            None,
+        );
+    }
     pm
 }
 
