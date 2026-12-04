@@ -86,7 +86,7 @@ Comandos ejecutados sobre el commit final de la tanda (Linux, Xvfb):
 
 ```
 $ cargo test
-unittests src/lib.rs     test result: ok. 119 passed; 0 failed
+unittests src/lib.rs     test result: ok. 121 passed; 0 failed
 tests/camera.rs          test result: ok. 5 passed; 0 failed
 tests/export.rs          test result: ok. 12 passed; 0 failed
 tests/geometry.rs        test result: ok. 8 passed; 0 failed
@@ -102,7 +102,10 @@ $ xvfb-run -a -s "-screen 0 1280x800x24" cargo run --release -- --capturas docs/
 CAPTURAS OK 01-vista-general.png ... 13-grupo-seleccionado.png ... 14-menu-objeto.png
 ```
 
-Total de pruebas: **188 pasadas, 0 fallidas** (antes de la tanda, 151).
+Prueba de humo con el binario real (verificada por el Evaluador):
+`SMOKE OK svg=1014 png=18426 screenshot=1280x800`.
+
+Total de pruebas: **190 pasadas, 0 fallidas** (antes de la tanda, 151).
 
 - **Grupos** (D14): `schema_version` 2 con migración desde 1 (`tests/fixtures/ejemplo-v1.trazo.json`).
 - **Portapapeles** (D15): interno; el del sistema es la feature opcional `portapapeles-sistema`.

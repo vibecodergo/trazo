@@ -251,8 +251,13 @@ Verificaciones de APIs en D13; diseño en `docs/tanda2/diseno.md` (sección B).
    (sin trazo, como `selection_bounds` y los tiradores) de las unidades. Seis modos
    (`Left`, `CenterH`, `Right`, `Top`, `CenterV`, `Bottom`). Mueve con `translate`.
 3. **`ops::distribute(doc, ids, Axis) -> bool`**: ≥ 3 unidades, ordenadas por su
-   mínimo en el eje (empate: centro, luego orden del documento); la primera y la última
-   no se mueven y los huecos son iguales (pueden ser negativos si se solapan).
+   **centro** en el eje (empate: orden del documento); la primera y la última de ese
+   orden no se mueven. `libre` = (final de la última − inicio de la primera) − suma de
+   anchos. Si `libre ≥ 0` los huecos son iguales, colocando en secuencia desde el inicio
+   de la primera. Si `libre < 0` (no caben sin solaparse) se reparten los **centros**
+   uniformemente entre el de la primera y el de la última. Así el orden por centro se
+   conserva y una segunda pasada devuelve `false` (la primera versión ordenaba por
+   mínimo y con unidades solapadas no era idempotente: A=[0,100], M=[5,6], B=[10,20]).
 4. Ambas devuelven si algo se movió (tolerancia 1e-4). Si no cambia nada no se crea
    entrada de historial y la barra de estado dice «Ya estaban alineadas/distribuidas».
 5. **Interfaz**: menú nuevo «Objeto» con ocho entradas, deshabilitadas con
@@ -260,3 +265,9 @@ Verificaciones de APIs en D13; diseño en `docs/tanda2/diseno.md` (sección B).
    entrada de historial por operación vía `edit()`. Sin atajos de teclado.
 6. Captura `14-menu-objeto.png`. Como la barra superior ahora muestra «Objeto», se
    regeneraron todas las capturas (el único cambio visible en las demás es esa palabra).
+   `08-zoom.png` además difiere levemente en el lienzo (máx. 14/255 por canal sobre el
+   círculo) entre ejecuciones de `--capturas`; ya ocurría antes (por eso se revertía):
+   es variación de la captura de zoom, no un cambio de render.
+7. **Limitación**: la unidad de un grupo son sus miembros seleccionados, visibles y
+   desbloqueados; un grupo con un miembro bloqueado, o elegido solo en parte desde
+   Capas, puede quedar partido al alinear o distribuir.

@@ -344,45 +344,50 @@ pub fn align(doc: &mut Document, ids: &[u64], how: Align) -> bool {
     changed
 }
 
-/// Reparte las unidades a lo largo de `axis` con huecos iguales. Requiere al menos
-/// 3 unidades; se ordenan por su posición en el eje (empate: por centro y luego por
-/// orden del documento), la primera y la última no se mueven. Devuelve `true` si
-/// algo se movió.
+/// Reparte las unidades a lo largo de `axis`. Requiere al menos 3 unidades; se
+/// ordenan por su centro en el eje (empate: orden del documento) y la primera y la
+/// última de ese orden no se mueven. Si caben sin solaparse (`libre >= 0`, el
+/// espacio entre el inicio de la primera y el final de la última menos la suma de
+/// anchos) los huecos quedan iguales; si no caben se reparten los centros de modo
+/// uniforme entre el de la primera y el de la última. El orden por centro se
+/// conserva, así que una segunda pasada no cambia nada. Devuelve `true` si algo se
+/// movió.
 pub fn distribute(doc: &mut Document, ids: &[u64], axis: Axis) -> bool {
     let mut units = align_units(doc, ids);
     let n = units.len();
     if n < 3 {
         return false;
     }
-    let key = |u: &(Vec<u64>, Rect)| {
+    let center = |u: &(Vec<u64>, Rect)| {
         let (lo, hi) = axis_range(&u.1, axis);
-        (lo, (lo + hi) * 0.5)
+        (lo + hi) * 0.5
     };
-    // `sort_by` es estable: el empate final conserva el orden del documento.
-    units.sort_by(|a, b| {
-        let (ka, kb) = (key(a), key(b));
-        ka.0.total_cmp(&kb.0).then(ka.1.total_cmp(&kb.1))
-    });
-    let first_hi = axis_range(&units[0].1, axis).1;
-    let last_lo = axis_range(&units[n - 1].1, axis).0;
-    let sizes: f32 = units[1..n - 1]
-        .iter()
-        .map(|u| {
-            let (lo, hi) = axis_range(&u.1, axis);
-            hi - lo
-        })
-        .sum();
-    let gap = (last_lo - first_hi - sizes) / (n - 1) as f32;
-    let mut cursor = first_hi + gap;
+    // `sort_by` es estable: el empate conserva el orden del documento.
+    units.sort_by(|a, b| center(a).total_cmp(&center(b)));
+    let width = |u: &(Vec<u64>, Rect)| {
+        let (lo, hi) = axis_range(&u.1, axis);
+        hi - lo
+    };
+    let first_lo = axis_range(&units[0].1, axis).0;
+    let last_hi = axis_range(&units[n - 1].1, axis).1;
+    let free = (last_hi - first_lo) - units.iter().map(width).sum::<f32>();
+    let (c_first, c_last) = (center(&units[0]), center(&units[n - 1]));
+    let mut cursor = first_lo;
     let mut changed = false;
-    for (members, b) in &units[1..n - 1] {
-        let (lo, hi) = axis_range(b, axis);
-        let d = cursor - lo;
+    for (i, unit) in units.iter().enumerate().take(n - 1).skip(1) {
+        let w = width(unit);
+        let target_lo = if free >= 0.0 {
+            // Huecos iguales, colocando en secuencia desde el inicio de la primera.
+            cursor += width(&units[i - 1]) + free / (n - 1) as f32;
+            cursor
+        } else {
+            c_first + (c_last - c_first) * i as f32 / (n - 1) as f32 - w * 0.5
+        };
+        let d = target_lo - axis_range(&unit.1, axis).0;
         if d.abs() > MOVE_EPS {
-            translate(doc, members, axis_vec(axis, d));
+            translate(doc, &unit.0, axis_vec(axis, d));
             changed = true;
         }
-        cursor += hi - lo + gap;
     }
     changed
 }
@@ -1097,5 +1102,42 @@ mod tests {
         d.get_mut(ids[1]).unwrap().locked = true;
         assert!(!distribute(&mut d, &ids, Axis::Horizontal));
         assert_eq!(bb(&d, ids[1]).min.x, 12.0);
+    }
+
+    #[test]
+    fn distribute_overlapping_units_is_idempotent() {
+        // Caso del Evaluador: A=[0,100], M=[5,6], B=[10,20] en el eje X.
+        let (mut d, ids) = rects(&[
+            (0.0, 0.0, 100.0, 10.0),
+            (5.0, 0.0, 1.0, 10.0),
+            (10.0, 0.0, 10.0, 10.0),
+        ]);
+        let (a, m, b) = (ids[0], ids[1], ids[2]);
+        assert!(distribute(&mut d, &ids, Axis::Horizontal));
+        // Orden por centro: M (5,5), B (15), A (50). No caben (libre < 0): los
+        // centros quedan equidistantes entre 5,5 y 50.
+        let c = |i: u64| bb(&d, i).center().x;
+        assert!((c(m) - 5.5).abs() < 1e-4 && (c(a) - 50.0).abs() < 1e-4);
+        assert!((c(b) - 27.75).abs() < 1e-4, "{}", c(b));
+        let snap: Vec<Rect> = ids.iter().map(|&i| bb(&d, i)).collect();
+        assert!(!distribute(&mut d, &ids, Axis::Horizontal), "2ª pasada");
+        assert_eq!(snap, ids.iter().map(|&i| bb(&d, i)).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn distribute_negative_free_gives_equidistant_centers() {
+        let (mut d, ids) = rects(&[
+            (0.0, 0.0, 40.0, 10.0),
+            (3.0, 0.0, 30.0, 10.0),
+            (6.0, 0.0, 30.0, 10.0),
+            (10.0, 0.0, 40.0, 10.0),
+        ]);
+        assert!(distribute(&mut d, &ids, Axis::Horizontal));
+        let mut cs: Vec<f32> = ids.iter().map(|&i| bb(&d, i).center().x).collect();
+        cs.sort_by(f32::total_cmp);
+        let step = cs[1] - cs[0];
+        assert!(step > 0.0);
+        assert!(((cs[2] - cs[1]) - step).abs() < 1e-3 && ((cs[3] - cs[2]) - step).abs() < 1e-3);
+        assert!(!distribute(&mut d, &ids, Axis::Horizontal));
     }
 }

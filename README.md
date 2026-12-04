@@ -190,10 +190,14 @@ sistema como texto SVG; esa opción añade dependencias y hilos de fondo (ver D1
 
 El menú **Objeto** alinea (izquierda, centro horizontal, derecha, arriba, centro
 vertical, abajo) y distribuye (horizontal o verticalmente) la selección. Cada grupo
-seleccionado cuenta como una unidad y se mueve como bloque; cada forma suelta es otra.
-Las formas ocultas o bloqueadas no cuentan ni se mueven. Alinear necesita 2 o más
+seleccionado cuenta como una unidad (formada por sus miembros seleccionados, visibles
+y desbloqueados) y se mueve como bloque; cada forma suelta es otra. Las formas
+ocultas o bloqueadas no cuentan ni se mueven, así que un grupo con un miembro
+bloqueado, o elegido solo en parte desde Capas, puede quedar partido. Alinear necesita 2 o más
 unidades y se hace respecto al rectángulo que las contiene; Distribuir necesita 3 o
-más, deja fijas la primera y la última y reparte las demás con huecos iguales. Las
+más: ordena las unidades por su centro, deja fijas la primera y la última y reparte
+las demás con huecos iguales; si no caben sin solaparse, reparte los centros de forma
+uniforme entre el de la primera y el de la última. Las
 entradas se desactivan cuando no aplican; cada operación es una entrada del historial.
 No tienen atajos de teclado.
 
