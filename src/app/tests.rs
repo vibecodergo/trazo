@@ -14,6 +14,8 @@ struct Harness {
     close_request: bool,
     /// Órdenes de ventana emitidas en el último frame.
     commands: Vec<egui::ViewportCommand>,
+    /// Última imagen completa subida a la textura del lienzo.
+    canvas_image: Option<std::sync::Arc<egui::ColorImage>>,
 }
 
 impl Harness {
@@ -28,6 +30,7 @@ impl Harness {
             pos: Pos2::ZERO,
             close_request: false,
             commands: Vec::new(),
+            canvas_image: None,
         };
         h.frames(2);
         h
@@ -52,6 +55,14 @@ impl Harness {
         self.time += 1.0 / 60.0;
         let app = &mut self.app;
         let mut out = self.ctx.run_ui(raw, |ui| app.show_ui(ui));
+        for deltas in out.textures_delta.set.values() {
+            for delta in deltas {
+                if delta.pos.is_none() {
+                    let egui::epaint::ImageData::Color(img) = &delta.image;
+                    self.canvas_image = Some(img.clone());
+                }
+            }
+        }
         out.textures_delta.clear();
         self.commands = out
             .viewport_output
@@ -766,6 +777,18 @@ fn move_uses_layer_cache_and_matches_full_render() {
     h.button(pb, false);
     h.frames(1);
     assert_eq!(h.app.history.undo.len(), 1);
+    // Tras soltar y un frame más, la textura es idéntica al render completo y la
+    // caché de capas se ha liberado.
+    assert!(h.app.canvas.layer_cache.is_none());
+    let key = h.app.canvas.key.clone().expect("clave tras re-rasterizar");
+    let cam = Camera {
+        offset: Vec2::new(key.offset.0, key.offset.1),
+        zoom: key.zoom,
+    };
+    let full = crate::render::render_document(&h.app.doc, &cam, key.size.0, key.size.1, true);
+    let img = h.canvas_image.as_ref().expect("textura subida");
+    let uploaded: Vec<u8> = img.pixels().iter().flat_map(|c| c.to_array()).collect();
+    assert_eq!(uploaded.as_slice(), full.data());
 }
 
 #[test]

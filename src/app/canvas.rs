@@ -614,6 +614,12 @@ fn create_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
 
 fn finish_gesture(app: &mut TrazoApp, view: &View) {
     let gesture = std::mem::take(&mut app.canvas.gesture);
+    if matches!(gesture, Gesture::Move { .. } | Gesture::Resize { .. }) {
+        // La textura compuesta con la caché difiere del render completo: se invalida
+        // para rasterizar de nuevo y se libera la caché de capas.
+        app.canvas.key = None;
+        app.canvas.layer_cache = None;
+    }
     if let Gesture::Create { start, current } = gesture {
         let a = view.to_screen(start);
         let b = view.to_screen(current);
