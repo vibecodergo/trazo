@@ -273,20 +273,30 @@ pub fn cubic_bbox(p0: Vec2, c1: Vec2, c2: Vec2, p3: Vec2) -> Rect {
         } else {
             (p0.y, c1.y, c2.y, p3.y)
         };
-        // B'(t)/3 = a t^2 + b t + c
+        // B'(t)/3 = a t^2 + b t + c, resuelto en f64 con la fórmula estable
+        // (evita la cancelación cuando `a` es diminuto frente a `b`).
+        let (a0, a1, a2, a3) = (a0 as f64, a1 as f64, a2 as f64, a3 as f64);
         let a = -a0 + 3.0 * a1 - 3.0 * a2 + a3;
         let b = 2.0 * (a0 - 2.0 * a1 + a2);
         let c = a1 - a0;
-        if a.abs() < 1e-9 {
-            if b.abs() > 1e-9 {
-                ts.push(-c / b);
+        let scale = a.abs().max(b.abs()).max(c.abs());
+        if scale == 0.0 {
+            continue;
+        }
+        if a.abs() <= 1e-12 * scale {
+            if b != 0.0 {
+                ts.push((-c / b) as f32);
             }
         } else {
             let disc = b * b - 4.0 * a * c;
             if disc >= 0.0 {
-                let s = disc.sqrt();
-                ts.push((-b + s) / (2.0 * a));
-                ts.push((-b - s) / (2.0 * a));
+                let q = -0.5 * (b + b.signum() * disc.sqrt());
+                if q != 0.0 {
+                    ts.push((q / a) as f32);
+                    ts.push((c / q) as f32);
+                } else {
+                    ts.push((-b / (2.0 * a)) as f32);
+                }
             }
         }
     }

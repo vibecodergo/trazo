@@ -183,7 +183,9 @@ pub fn hit_handle(bounds: &Rect, pt: Vec2, tol: f32) -> Option<Handle> {
     let mut best: Option<(Handle, f32)> = None;
     for (h, p) in handle_positions(bounds) {
         let d = (pt.x - p.x).abs().max((pt.y - p.y).abs());
-        if d <= tol && best.is_none_or(|(_, bd)| d < bd) {
+        let better =
+            best.is_none_or(|(bh, bd)| d < bd || (d == bd && h.is_corner() && !bh.is_corner()));
+        if d <= tol && better {
             best = Some((h, d));
         }
     }
