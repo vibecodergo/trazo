@@ -456,11 +456,9 @@ impl TrazoApp {
         ops::movable_bounds(&self.doc, &self.selection).is_some()
     }
 
-    /// Voltear aplica si hay alguna forma seleccionada, visible o no, sin bloquear.
+    /// Voltear aplica si hay alguna forma seleccionada visible y desbloqueada (D12.4).
     pub fn can_flip(&self) -> bool {
-        self.selection
-            .iter()
-            .any(|id| self.doc.get(*id).is_some_and(|s| !s.locked))
+        ops::movable_bounds(&self.doc, &self.selection).is_some()
     }
 
     /// Distribuir aplica con 3 o más unidades.

@@ -566,26 +566,21 @@ pub fn set_size(doc: &mut Document, id: u64, w: f32, h: f32) -> bool {
     true
 }
 
-/// Voltea (espeja) las formas indicadas no bloqueadas respecto al centro del bbox
-/// geométrico de todas ellas a la vez: `Axis::Horizontal` invierte izquierda y
-/// derecha, `Axis::Vertical` arriba y abajo. Se espejan puntos y manijas Bézier;
-/// los rectángulos y elipses siguen normalizados. Devuelve `true` si hubo alguna
-/// forma que voltear (las bloqueadas no cuentan ni para el centro).
+/// Voltea (espeja) las formas indicadas visibles y no bloqueadas (D12.4) respecto al
+/// centro del bbox geométrico de todas ellas a la vez: `Axis::Horizontal` invierte
+/// izquierda y derecha, `Axis::Vertical` arriba y abajo. Se espejan puntos y manijas
+/// Bézier; los rectángulos y elipses siguen normalizados. Devuelve `true` si hubo
+/// alguna forma que voltear (las ocultas y las bloqueadas no se mueven ni cuentan
+/// para el centro).
 pub fn flip(doc: &mut Document, ids: &[u64], axis: Axis) -> bool {
-    let Some(bounds) = doc
-        .shapes
-        .iter()
-        .filter(|s| !s.locked && contains(ids, s.id))
-        .map(|s| s.bounds())
-        .reduce(|a, b| a.union(&b))
-    else {
+    let Some(bounds) = movable_bounds(doc, ids) else {
         return false;
     };
     let (sum_x, sum_y) = (bounds.min.x + bounds.max.x, bounds.min.y + bounds.max.y);
     for s in doc
         .shapes
         .iter_mut()
-        .filter(|s| !s.locked && contains(ids, s.id))
+        .filter(|s| s.visible && !s.locked && contains(ids, s.id))
     {
         match axis {
             Axis::Horizontal => s.kind.map_points(|p| Vec2::new(sum_x - p.x, p.y)),
@@ -796,6 +791,22 @@ mod tests {
         };
         assert_eq!(nodes[0].p, Vec2::new(10.0, 10.0));
         assert_eq!(nodes[0].c_out, Some(Vec2::new(6.0, 2.0)));
+    }
+
+    #[test]
+    fn flip_skips_hidden_and_ignores_them_for_the_center() {
+        let (mut d, ids) = rect_doc(3);
+        d.get_mut(ids[2]).unwrap().visible = false;
+        let hidden = d.get(ids[2]).unwrap().clone();
+        assert!(flip(&mut d, &ids, Axis::Horizontal));
+        assert_eq!(d.get(ids[0]).unwrap().bounds().min.x, 10.0);
+        assert_eq!(*d.get(ids[2]).unwrap(), hidden);
+        for id in &ids[..2] {
+            d.get_mut(*id).unwrap().visible = false;
+        }
+        let all_hidden = d.clone();
+        assert!(!flip(&mut d, &ids, Axis::Horizontal));
+        assert_eq!(d, all_hidden);
     }
 
     #[test]

@@ -1696,3 +1696,24 @@ fn rotate_handle_does_not_rerasterize_with_1000_shapes() {
     h.frames(2);
     assert_eq!(h.app.history.undo.len(), 1);
 }
+
+#[test]
+fn flip_ignores_hidden_shapes_and_needs_a_visible_one() {
+    let (d, [a, b, c]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.doc.get_mut(a).unwrap().visible = false;
+    h.app.selection = vec![a];
+    assert!(!h.app.can_flip());
+    h.app.run_action(Action::Flip(ops::Axis::Horizontal));
+    h.key(egui::Key::H, Modifiers::SHIFT);
+    assert!(h.app.history.undo.is_empty());
+    // Mezcla: la oculta no se mueve ni cuenta para el centro (b: x 100..150, c: 0..100).
+    h.app.selection = vec![a, b, c];
+    assert!(h.app.can_flip());
+    let hidden_before = h.app.doc.get(a).unwrap().clone();
+    h.app.run_action(Action::Flip(ops::Axis::Horizontal));
+    assert_eq!(h.app.history.undo.len(), 1);
+    assert_eq!(*h.app.doc.get(a).unwrap(), hidden_before);
+    // Centro de 0..150: la elipse pasa a 0..50 (con la oculta, 10..60, sería 10..60).
+    assert_eq!(h.app.doc.get(b).unwrap().bounds().min.x, 0.0);
+}

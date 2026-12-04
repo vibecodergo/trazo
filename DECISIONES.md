@@ -281,7 +281,9 @@ Verificaciones de APIs en D13; diseño en `docs/tanda2/diseno.md` (sección B).
 
 **Verificado** (código fuente de `egui-winit-0.38.0/src/lib.rs`, ~líneas 1142-1170 y
 1558-1575): con `clipboard_shortcuts` activo (por defecto), `is_paste_command` solo es
-cierto para `Key::Paste` o para `modifiers.command_only() && key == V`. Con
+cierto para `Key::Paste`, para `modifiers.command_only() && key == V` o, solo en Windows
+(`cfg!(target_os = "windows")`), para `modifiers.shift && key == Insert` (Mayús+Insert,
+lib.rs:1573). Con
 Ctrl+Mayús+V `command_only()` es falso, así que **no** se emite `Event::Paste`: llega
 como un `Event::Key { key: V, pressed, modifiers: Ctrl+Mayús }` normal. Por tanto el
 atajo se detecta con `consume_key(COMMAND | SHIFT, Key::V)` como Ctrl+Mayús+S, sin
@@ -307,10 +309,11 @@ pruebas inyectan `Event::Key` sintético, no pasan por winit.
 
 **Verificado en el código de Trazo** (pruebas)
 1. `ops::flip(doc, ids, Axis) -> bool`: espejo de todos los puntos y manijas respecto al
-   centro del bbox geométrico (sin trazo) de las formas **desbloqueadas** elegidas, todas
-   a la vez. Las bloqueadas ni se mueven ni cuentan para el centro (regla 5). Reutiliza
+   centro del bbox geométrico (sin trazo) de las formas **visibles y desbloqueadas**
+   elegidas, todas a la vez (D12.4, como mover, alinear y Nudge). Las ocultas y las
+   bloqueadas ni se mueven ni cuentan para el centro (regla 5). Reutiliza
    `ops::Axis` (`Horizontal` = izquierda↔derecha, `Vertical` = arriba↔abajo). Devuelve
-   `false` si no hay ninguna forma desbloqueada. Se aplica con `ShapeKind::map_points`,
+   `false` si no hay ninguna forma visible y desbloqueada. Se aplica con `ShapeKind::map_points`,
    que ya normaliza `Rect` y `Ellipse`.
 2. En rutas se espeja cada punto y cada manija conservando su papel (`c_in` sigue siendo
    `c_in`): la curva es el espejo exacto. El sentido de la ruta se invierte, sin efecto
@@ -320,9 +323,8 @@ pruebas inyectan `Event::Key` sintético, no pasan por winit.
    coordenadas muy grandes puede haber redondeo de `f32`).
 4. Interfaz: `Action::Flip(Axis)`; menú Objeto «Voltear en horizontal» / «Voltear en
    vertical» tras un separador, activos con `can_flip()` (alguna forma seleccionada
-   desbloqueada). Una entrada de historial vía `edit()`; si el documento no cambia (una
-   forma simétrica respecto a su propio centro) `commit_pending` no crea entrada. Las
-   formas ocultas seleccionadas sí se voltean (igual que `translate`).
+   visible y desbloqueada). Una entrada de historial vía `edit()`; si el documento no cambia (una
+   forma simétrica respecto a su propio centro) `commit_pending` no crea entrada.
 5. **Atajos Mayús+H / Mayús+V**: comprobados en `collect_shortcuts`: ninguna otra acción
    usa H, y V solo es la herramienta Seleccionar sin Mayús (el bucle de herramientas ya
    exigía `!shift`); Ctrl+Mayús+V es Pegar en el mismo sitio (D17) y se resuelve antes

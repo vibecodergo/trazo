@@ -223,9 +223,9 @@ No tienen atajos de teclado.
 
 Objeto → «Voltear en horizontal» (Mayús+H) y «Voltear en vertical» (Mayús+V) espejan
 la selección respecto al centro del rectángulo que contiene a todas las formas
-desbloqueadas elegidas (se voltean como un bloque, no una a una). En las rutas se
+visibles y desbloqueadas elegidas (se voltean como un bloque, no una a una). En las rutas se
 espejan también las manijas de las curvas; rectángulos y elipses siguen siendo
-rectángulos y elipses. Las formas bloqueadas no se tocan ni cuentan para el centro.
+rectángulos y elipses. Las formas ocultas y las bloqueadas no se tocan ni cuentan para el centro.
 Voltear dos veces seguidas devuelve la forma original (salvo redondeo de coordenadas
 muy grandes) y cada volteo es una entrada del historial; si no cambia nada (por
 ejemplo, una sola forma simétrica en ese eje) no se crea entrada.

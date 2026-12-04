@@ -119,10 +119,12 @@ Comandos ejecutados tras cada punto (Linux, Xvfb); el detalle de cada decisión 
 - **Punto 1, pegar en el mismo sitio (D17)**: `cargo test` → 194 pasadas, 0 fallidas
   (191 + 3 de interfaz); `cargo clippy --all-targets` → 0 avisos;
   `--capturas` → `CAPTURAS OK ... 15-menu-editar-pegar-en-sitio.png`.
-- **Punto 2, voltear (D18)**: `cargo test` → 202 pasadas, 0 fallidas (+5 en `ops`,
+- **Punto 2, voltear (D18)**: `cargo test` → 202 pasadas, 0 fallidas (+4 en `ops`,
   +4 de interfaz); `cargo clippy --all-targets` → 0 avisos; `--capturas` → `CAPTURAS OK
   ... 16-voltear-horizontal.png` (`14-menu-objeto.png` regenerada con las dos entradas
-  nuevas).
+  nuevas). Corrección del Supervisor (voltear y girar solo actúan sobre formas visibles
+  y desbloqueadas): +1 prueba en `ops` y +1 de interfaz; total tras ella: 223 pasadas,
+  0 fallidas, `clippy` 0 avisos.
 - **Punto 3, búsqueda de capas (D19)**: `cargo test` → 207 pasadas, 0 fallidas (+5 de
   interfaz); `cargo clippy --all-targets` → 0 avisos; `--capturas` → `CAPTURAS OK ...
   17-busqueda-de-capas.png`. Todas las capturas se regeneraron porque el panel Capas
