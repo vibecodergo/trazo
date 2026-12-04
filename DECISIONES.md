@@ -439,3 +439,18 @@ el borde superior de la mesa el tirador puede quedar fuera de la vista.
 solo considera líneas de la rejilla (no bordes de otras formas); al crear con Mayús
 (cuadrado/círculo) el punto final se ajusta antes de forzar la proporción y puede
 quedar fuera de la rejilla.
+
+## D22. Guías: modelo y esquema 3 (tanda 3, punto 6, parte 1)
+
+**Verificado** (pruebas en `tests/serialization.rs` y `src/io.rs`)
+1. `Document.guides: Vec<Guide { axis: GuideAxis, pos: f32 }>` con
+   `#[serde(default, skip_serializing_if = "Vec::is_empty")]`. `GuideAxis::Horizontal` es
+   una línea horizontal (y = `pos`, se crea desde la regla de arriba) y `Vertical` una
+   vertical (x = `pos`, desde la regla de la izquierda); se serializan en minúsculas.
+2. `SCHEMA_VERSION` pasa a 3 porque una versión anterior de Trazo descartaría las guías
+   sin avisar (serde ignora campos desconocidos). Migración 2→3 en `io::migrate`
+   (descarta guías que traiga una v1/v2 por error); fixture `ejemplo-v2.trazo.json` y
+   prueba de que abre, conserva los grupos y se guarda como v3 sin campo `guides`.
+3. `validate_and_repair` descarta las guías no finitas sin error (no son datos de dibujo).
+4. Las guías no entran en el SVG ni en el PNG: ambos exportadores solo recorren las
+   formas (prueba en la parte de interfaz).

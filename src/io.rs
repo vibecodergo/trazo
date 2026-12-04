@@ -7,7 +7,7 @@ use std::fmt;
 use std::path::Path;
 
 /// Versión del esquema que escribe y entiende esta versión de Trazo.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 pub const APP_NAME: &str = "trazo";
 /// Mayor id de forma admitido al cargar (2^53: entero exacto también en f64/JS).
 pub const MAX_ID: u64 = 1 << 53;
@@ -112,13 +112,18 @@ fn migrate(mut doc: Document, from: u32) -> Document {
             s.group = None;
         }
     }
+    // 2 -> 3: se añadieron las guías (`Document.guides`). Un archivo v2 no las
+    // tiene: `#[serde(default)]` las deja vacías y se descarta cualquiera que traiga.
+    if from < 3 {
+        doc.guides.clear();
+    }
     doc
 }
 
 /// Comprueba invariantes del documento y repara `next_id` para que sea mayor que
 /// todos los ids (de formas y de grupos); normaliza rectángulos invertidos y
 /// disuelve los grupos de una sola forma. Errores: ids duplicados o 0, id de grupo
-/// 0 o mayor que `MAX_ID`,
+/// 0 o mayor que `MAX_ID` (las guías no finitas se descartan),
 /// grosor de trazo no finito o negativo, coordenadas no finitas, tamaño de mesa
 /// no positivo.
 pub fn validate_and_repair(doc: &mut Document) -> Result<(), IoError> {
@@ -171,6 +176,8 @@ pub fn validate_and_repair(doc: &mut Document) -> Result<(), IoError> {
             *rect = rect.normalized();
         }
     }
+    // Las guías no finitas se descartan sin error (no son datos de dibujo).
+    doc.guides.retain(|g| g.pos.is_finite());
     crate::ops::normalize_groups(doc);
     if doc.next_id > MAX_ID + 1 {
         return bad(format!(
@@ -260,7 +267,7 @@ mod tests {
     fn roundtrip() {
         let d = sample();
         let json = to_json(&d);
-        assert!(json.contains("\"schema_version\": 2"));
+        assert!(json.contains("\"schema_version\": 3"));
         assert!(json.contains("\"app\": \"trazo\""));
         assert_eq!(from_json(&json).unwrap(), d);
     }
@@ -304,11 +311,11 @@ mod tests {
         assert_eq!(
             e,
             IoError::UnsupportedVersion {
-                found: 3,
-                supported: 2
+                found: 4,
+                supported: 3
             }
         );
-        assert!(e.to_string().contains("schema_version 3"));
+        assert!(e.to_string().contains("schema_version 4"));
     }
 
     #[test]

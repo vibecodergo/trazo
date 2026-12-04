@@ -83,6 +83,7 @@ fn schema_version_missing_future_zero_non_integer() {
     // La versión actual y la anterior (se migra) sí cargan.
     assert!(from_json(&with_version(serde_json::json!(SCHEMA_VERSION))).is_ok());
     assert!(from_json(&with_version(serde_json::json!(1))).is_ok());
+    assert!(from_json(&with_version(serde_json::json!(2))).is_ok());
 }
 
 #[test]
@@ -273,4 +274,42 @@ fn groups_roundtrip_and_repair() {
     })
     .unwrap();
     assert_eq!(r.next_id, 901);
+}
+
+#[test]
+fn v2_fixture_opens_and_migrates_without_guides() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ejemplo-v2.trazo.json");
+    let raw: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(raw["schema_version"], 2, "el fixture es de la versión 2");
+    let d = load(path).expect("un archivo v2 debe abrirse");
+    assert_eq!(d.shapes.len(), 4);
+    assert!(d.guides.is_empty());
+    assert_eq!(d.shapes[0].group, Some(10), "los grupos de la v2 se conservan");
+    let json = to_json(&d);
+    let j: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(j["schema_version"], SCHEMA_VERSION);
+    assert!(!json.contains("guides"), "sin guías no se escribe el campo");
+    assert_eq!(from_json(&json).unwrap(), d);
+}
+
+#[test]
+fn guides_roundtrip_and_non_finite_guides_are_dropped() {
+    use trazo::{Guide, GuideAxis};
+    let mut d = sample_doc();
+    d.guides = vec![
+        Guide { axis: GuideAxis::Horizontal, pos: 120.5 },
+        Guide { axis: GuideAxis::Vertical, pos: -30.0 },
+    ];
+    let json = to_json(&d);
+    assert!(json.contains("\"horizontal\"") && json.contains("\"vertical\""));
+    assert_eq!(from_json(&json).unwrap(), d);
+    // Una guía no finita se descarta al reparar (sin error).
+    d.guides.push(Guide { axis: GuideAxis::Vertical, pos: f32::NAN });
+    d.guides.push(Guide { axis: GuideAxis::Horizontal, pos: f32::INFINITY });
+    trazo::io::validate_and_repair(&mut d).unwrap();
+    assert_eq!(d.guides.len(), 2);
+    // Una v2 con un campo `guides` colado se queda sin él.
+    let mut j: serde_json::Value = serde_json::from_str(&json).unwrap();
+    j["schema_version"] = serde_json::json!(2);
+    assert!(from_json(&j.to_string()).unwrap().guides.is_empty());
 }

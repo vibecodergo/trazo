@@ -288,11 +288,14 @@ ventana con cambios sin guardar piden confirmación («Descartar cambios» o
 
 ## Archivos
 
-- **`.trazo.json`**: JSON con `schema_version` (actual: 2), `app` y `document`.
+- **`.trazo.json`**: JSON con `schema_version` (actual: 3), `app` y `document`.
   - La versión 2 añade los grupos: cada forma de un grupo lleva `"group": <id>`
     (el campo no aparece en las formas sueltas). Los archivos de la versión 1
-    siguen abriéndose (se migran al abrirlos y se guardan como versión 2); una versión antigua
+    siguen abriéndose (se migran al abrirlos y se guardan como versión 3); una versión antigua
     de Trazo no abre los archivos v2.
+  - La versión 3 añade las guías: `"guides": [{"axis": "horizontal"|"vertical", "pos": n}]`
+    (el campo no aparece si no hay guías). Los archivos v1 y v2 siguen abriéndose y las
+    guías no finitas se descartan al abrir. Una versión antigua de Trazo no abre los v3.
   - Los colores se guardan como `"#rrggbb"` o `"#rrggbbaa"`.
   - Al abrir se rechazan versiones más nuevas que la soportada y documentos
     inválidos (ids duplicados, grosores negativos, coordenadas no finitas), con un

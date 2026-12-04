@@ -261,6 +261,24 @@ impl Shape {
     }
 }
 
+/// Eje de una guía: `Horizontal` es una línea horizontal (y = `pos`, se crea desde
+/// la regla de arriba) y `Vertical` una línea vertical (x = `pos`, desde la regla de
+/// la izquierda).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GuideAxis {
+    Horizontal,
+    Vertical,
+}
+
+/// Guía de alineación: línea infinita, solo se ve en pantalla (no se exporta).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Guide {
+    pub axis: GuideAxis,
+    /// Coordenada de mundo: y si es horizontal, x si es vertical.
+    pub pos: f32,
+}
+
 /// Documento: lista de formas ordenada de fondo (índice 0) a frente (último).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Document {
@@ -270,6 +288,9 @@ pub struct Document {
     pub width: f32,
     pub height: f32,
     pub background: Color,
+    /// Guías de alineación (esquema 3); no se exportan.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<Guide>,
 }
 
 impl Default for Document {
@@ -280,6 +301,7 @@ impl Default for Document {
             width: 800.0,
             height: 600.0,
             background: Color::WHITE,
+            guides: Vec::new(),
         }
     }
 }

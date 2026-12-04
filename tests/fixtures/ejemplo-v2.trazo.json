@@ -1,0 +1,128 @@
+{
+  "schema_version": 2,
+  "app": "trazo",
+  "document": {
+    "width": 640,
+    "height": 480,
+    "background": "#FFFDF5",
+    "next_id": 11,
+    "shapes": [
+      {
+        "id": 1,
+        "name": "Cielo",
+        "kind": {
+          "type": "Rect",
+          "rect": {
+            "min": {
+              "x": 640,
+              "y": 300
+            },
+            "max": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        },
+        "style": {
+          "fill": "#87ceeb",
+          "stroke": null,
+          "stroke_width": 0
+        },
+        "group": 10
+      },
+      {
+        "id": 7,
+        "kind": {
+          "type": "Ellipse",
+          "rect": {
+            "min": {
+              "x": 480,
+              "y": 40
+            },
+            "max": {
+              "x": 560,
+              "y": 120
+            }
+          }
+        },
+        "style": {
+          "fill": "#ffd70080",
+          "stroke": "#ff8c00",
+          "stroke_width": 3.5
+        },
+        "locked": true,
+        "group": 10
+      },
+      {
+        "id": 3,
+        "name": "Horizonte",
+        "kind": {
+          "type": "Line",
+          "a": {
+            "x": 0,
+            "y": 300
+          },
+          "b": {
+            "x": 640,
+            "y": 300
+          }
+        },
+        "style": {
+          "fill": null,
+          "stroke": "#2e4a2e",
+          "stroke_width": 2
+        },
+        "visible": false
+      },
+      {
+        "id": 4,
+        "name": "Colina",
+        "kind": {
+          "type": "Path",
+          "closed": true,
+          "nodes": [
+            {
+              "p": {
+                "x": 0,
+                "y": 480
+              }
+            },
+            {
+              "p": {
+                "x": 0,
+                "y": 380
+              },
+              "c_out": {
+                "x": 200,
+                "y": 250
+              }
+            },
+            {
+              "p": {
+                "x": 640,
+                "y": 380
+              },
+              "c_in": {
+                "x": 440,
+                "y": 250
+              }
+            },
+            {
+              "p": {
+                "x": 640,
+                "y": 480
+              },
+              "c_in": null,
+              "c_out": null
+            }
+          ]
+        },
+        "style": {
+          "fill": "#3c8d3c",
+          "stroke": "#1e461e",
+          "stroke_width": 1
+        }
+      }
+    ]
+  }
+}

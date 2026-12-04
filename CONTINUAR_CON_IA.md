@@ -96,9 +96,9 @@ es (0,0)-(width,height).
   (`DEFAULT_LIMIT = 200`). `record(&before)` guarda el estado **anterior** a la
   mutación; `undo(&mut doc) -> bool`, `redo(&mut doc) -> bool`, `can_undo`, `can_redo`,
   `clear`.
-- **`io.rs`**: `const SCHEMA_VERSION: u32 = 2`, `FileFormat { schema_version, app,
+- **`io.rs`**: `const SCHEMA_VERSION: u32 = 3`, `FileFormat { schema_version, app,
   document }`, `to_json(&Document) -> String`, `from_json(&str) -> Result<Document,
-  IoError>` (rechaza versión ausente, 0, no entera o mayor que la soportada; migra desde la 1
+  IoError>` (rechaza versión ausente, 0, no entera o mayor que la soportada; migra desde la 1 y la 2
   con la función privada `migrate`, aplicada dentro de `from_json`),
   `validate_and_repair(&mut Document)`, `save(path, &doc)`, `load(path)`. `MAX_ID = 2^53`.
 - **`render.rs`**: el rasterizador único. `shape_path(&ShapeKind) ->
@@ -158,7 +158,7 @@ Pruebas de integración en `tests/` (`camera`, `export`, `geometry`, `hit_testin
    foco de teclado, solo si el documento cambió. **Cada gesto es una sola entrada**
    (un arrastre, un cambio de color, un campo numérico). Nunca modifiques `app.doc`
    directamente ni llames a `history.record` por tu cuenta para una edición.
-3. **`schema_version`.** Hoy es 2 (`io::SCHEMA_VERSION`; la 2 añadió `Shape.group`, migración desde la 1 en la función privada `io::migrate`, llamada por `from_json`). Si cambias lo que se
+3. **`schema_version`.** Hoy es 3 (`io::SCHEMA_VERSION`; la 2 añadió `Shape.group` y la 3 `Document.guides`, migraciones en la función privada `io::migrate`, llamada por `from_json`). Si cambias lo que se
    guarda de forma incompatible (campo obligatorio nuevo, semántica distinta):
    sube la constante, añade en `from_json` un paso de migración de cada versión
    anterior a la actual (los campos opcionales nuevos con `#[serde(default)]` pueden no
