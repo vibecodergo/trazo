@@ -1,6 +1,7 @@
 //! Arranque de Trazo. Uso:
 //!   trazo [archivo.trazo.json]
 //!   trazo --smoke <dir_salida> [archivo.trazo.json]   (prueba de humo)
+//!   trazo --capturas <dir_salida>                     (capturas para la documentación)
 
 use eframe::egui;
 use std::path::PathBuf;
@@ -9,6 +10,17 @@ use trazo::{Document, io};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let capturas_dir = if args.first().map(String::as_str) == Some("--capturas") {
+        match args.get(1) {
+            Some(d) => Some(PathBuf::from(d)),
+            None => {
+                println!("CAPTURAS FAIL falta el directorio de salida");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
     let smoke_dir = if args.first().map(String::as_str) == Some("--smoke") {
         match args.get(1) {
             Some(d) => Some(PathBuf::from(d)),
@@ -20,7 +32,9 @@ fn main() {
     } else {
         None
     };
-    let file_arg = if smoke_dir.is_some() {
+    let file_arg = if capturas_dir.is_some() {
+        None
+    } else if smoke_dir.is_some() {
         args.get(2)
     } else {
         args.first()
@@ -42,6 +56,11 @@ fn main() {
                 )
             }
         },
+        None if capturas_dir.is_some() => (
+            app::capturas::document(),
+            Some(PathBuf::from(app::capturas::FILE_NAME)),
+            None,
+        ),
         None if smoke_dir.is_some() => (app::demo_document(), None, None),
         None => (Document::new(), None, None),
     };
@@ -56,6 +75,14 @@ fn main() {
             std::process::exit(1);
         }
         trazo.smoke = Some(app::smoke::Smoke::new(dir.clone()));
+    }
+
+    if let Some(dir) = &capturas_dir {
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            println!("CAPTURAS FAIL no se pudo crear {}: {e}", dir.display());
+            std::process::exit(1);
+        }
+        trazo.capturas = Some(app::capturas::Capturas::new(dir.clone()));
     }
 
     let options = eframe::NativeOptions {

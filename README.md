@@ -4,6 +4,59 @@ Editor vectorial de escritorio escrito en Rust (eframe/egui con OpenGL + tiny-sk
 Dibuja rectángulos, elipses, líneas y rutas Bézier; organiza capas; guarda en un
 formato JSON propio y exporta a SVG y PNG.
 
+## Capturas
+
+Capturas reales de la aplicación, generadas con `trazo --capturas` (ver más abajo).
+El documento es una escena de ejemplo creada para ellas, no un trabajo real.
+
+![Vista general](docs/capturas/01-vista-general.png)
+
+Vista general: herramientas, capas, propiedades y barra de estado, con una forma seleccionada.
+
+![Herramientas de formas](docs/capturas/02-herramientas-formas.png)
+
+Rectángulo, elipse, línea y ruta Bézier recién creados con sus herramientas.
+
+![Ruta Bézier en curso](docs/capturas/03-ruta-bezier-en-curso.png)
+
+Ruta a medio dibujar: nodos, manejadores de los nodos suaves y vista previa del siguiente segmento.
+
+![Marquesina](docs/capturas/04-seleccion-multiple-marquesina.png)
+
+Selección múltiple arrastrando una marquesina en vacío.
+
+![Tiradores de escalado](docs/capturas/05-tiradores-escalado.png)
+
+Escalado de una forma arrastrando uno de los 8 tiradores.
+
+![Panel de capas](docs/capturas/06-panel-capas.png)
+
+Capas con una forma oculta (Sol), una bloqueada (Tejado) y otra renombrándose en línea.
+
+![Panel de propiedades](docs/capturas/07-panel-propiedades.png)
+
+Propiedades de la forma seleccionada con el selector de color de relleno abierto.
+
+![Zoom](docs/capturas/08-zoom.png)
+
+Zoom del 378 % con la rueda, anclado bajo el cursor.
+
+![Exportar PNG](docs/capturas/09-dialogo-exportar-png.png)
+
+Diálogo de exportación a PNG, con ruta y escala 1x o 2x.
+
+![Cambios sin guardar](docs/capturas/10-dialogo-cambios-sin-guardar.png)
+
+Confirmación al crear un documento nuevo con cambios sin guardar.
+
+![Menú Archivo](docs/capturas/11-menu-archivo.png)
+
+Menú Archivo, con sus atajos.
+
+![Menú Editar](docs/capturas/12-menu-editar.png)
+
+Menú Editar (Rehacer aparece desactivado porque no hay nada que rehacer).
+
 ## Compilar y ejecutar
 
 ```sh
@@ -24,6 +77,21 @@ cargo test
 
   En Debian/Ubuntu: `apt install libxkbcommon-x11-0 libegl1 libgl1-mesa-dri`.
 - Para la prueba de humo sin pantalla: `xvfb`.
+
+### Generar las capturas
+
+```sh
+xvfb-run -a -s "-screen 0 1280x800x24" cargo run --release -- --capturas docs/capturas
+```
+
+Abre la ventana real con la misma `TrazoApp` y el mismo `show_ui`, y la lleva a cada
+estado inyectando eventos de ratón, teclado y rueda en `raw_input_hook`; en cada estado
+pide una captura a egui y la guarda como PNG (`01-vista-general.png` ...
+`12-menu-editar.png`). El documento y el nombre de archivo son ficticios, así que no
+aparece ninguna ruta del sistema. Imprime `CAPTURAS OK <archivos>` o `CAPTURAS FAIL
+<motivo>`, y termina el proceso directamente (ver «Problema conocido con Xvfb»).
+Los clics reales de ratón se usan en el lienzo y en los menús; el renombrado en línea
+de una capa se abre desde el código y se escribe con eventos de texto.
 
 ### Prueba de humo
 
@@ -217,5 +285,12 @@ directamente tras escribir sus resultados, en lugar de cerrar la ventana.
   - `icons.rs`: iconos dibujados con el `Painter`.
   - `theme.rs`: tema.
   - `smoke.rs`: modo de humo.
+  - `capturas.rs`: modo de capturas (`--capturas`).
   - `tests.rs`: pruebas de la interfaz sin ventana.
 - `tests/`: pruebas de integración.
+
+## Licencia
+
+El proyecto no declara ninguna licencia: no hay archivo `LICENSE` ni campo `license` en
+`Cargo.toml`. Sin licencia, por defecto no se concede permiso de uso, copia ni
+modificación; falta que el autor elija una.

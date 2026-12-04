@@ -12,8 +12,8 @@ use egui::{Color32, RichText, Sense, Stroke, StrokeKind};
 #[derive(Default)]
 pub struct LayersState {
     /// Forma que se está renombrando y texto provisional.
-    renaming: Option<(u64, String)>,
-    focus_pending: bool,
+    pub renaming: Option<(u64, String)>,
+    pub focus_pending: bool,
     /// Rects de los controles del último frame (para pruebas sin ventana).
     pub rects: Vec<(String, egui::Rect)>,
 }
@@ -410,12 +410,18 @@ fn style_fields(app: &mut TrazoApp, ui: &mut egui::Ui, ids: &[u64]) {
                 .unwrap_or(app.new_style.fill.unwrap_or(Color::WHITE)),
         );
         let mut fill_changed = false;
+        let mut fill_rect = None;
         ui.horizontal(|ui| {
             fill_changed |= ui.checkbox(&mut has_fill, "Relleno").changed();
             ui.add_enabled_ui(has_fill, |ui| {
-                fill_changed |= color_button(ui, &mut fill).changed();
+                let r = color_button(ui, &mut fill);
+                fill_rect = Some(r.rect);
+                fill_changed |= r.changed();
             });
         });
+        if let Some(r) = fill_rect {
+            app.layers.mark("color:fill".into(), r);
+        }
         if fill_changed {
             let value = has_fill.then(|| theme::from_color32(fill));
             let doc = app.edit();

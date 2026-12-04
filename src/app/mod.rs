@@ -2,6 +2,7 @@
 //! documento se delega en la biblioteca (`ops`, `hit`, `history`, `io`...).
 
 pub mod canvas;
+pub mod capturas;
 pub mod dialogs;
 pub mod icons;
 pub mod panels;
@@ -117,6 +118,7 @@ pub struct TrazoApp {
     pub layers: panels::LayersState,
     pub dialog: Option<Dialog>,
     pub smoke: Option<smoke::Smoke>,
+    pub capturas: Option<capturas::Capturas>,
     saved_doc: Document,
     /// Estado del documento antes de la edición en curso (una entrada de historial
     /// por gesto: se confirma al soltar el puntero y sin foco de teclado).
@@ -153,6 +155,7 @@ impl TrazoApp {
             layers: panels::LayersState::default(),
             dialog: None,
             smoke: None,
+            capturas: None,
             pending: None,
             modified_cache: (0, false),
             window_title: String::new(),
@@ -559,7 +562,7 @@ impl TrazoApp {
     /// En modo de humo el cierre nunca se bloquea.
     fn handle_close_request(&mut self, ctx: &egui::Context) {
         let requested = ctx.input(|i| i.viewport().close_requested());
-        if !requested || self.allow_close || self.smoke.is_some() {
+        if !requested || self.allow_close || self.smoke.is_some() || self.capturas.is_some() {
             return;
         }
         self.commit_pending();
@@ -709,6 +712,13 @@ impl TrazoApp {
 impl eframe::App for TrazoApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.show_ui(ui);
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        if let Some(mut c) = self.capturas.take() {
+            c.step(self, ctx, raw_input);
+            self.capturas = Some(c);
+        }
     }
 }
 
