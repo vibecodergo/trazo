@@ -413,7 +413,7 @@ fn style_fields(app: &mut TrazoApp, ui: &mut egui::Ui, ids: &[u64]) {
         ui.horizontal(|ui| {
             fill_changed |= ui.checkbox(&mut has_fill, "Relleno").changed();
             ui.add_enabled_ui(has_fill, |ui| {
-                fill_changed |= color_edit_button_srgba(ui, &mut fill, Alpha::OnlyBlend).changed();
+                fill_changed |= color_button(ui, &mut fill).changed();
             });
         });
         if fill_changed {
@@ -442,7 +442,7 @@ fn style_fields(app: &mut TrazoApp, ui: &mut egui::Ui, ids: &[u64]) {
     ui.horizontal(|ui| {
         stroke_changed |= ui.checkbox(&mut has_stroke, "Trazo").changed();
         ui.add_enabled_ui(has_stroke, |ui| {
-            stroke_changed |= color_edit_button_srgba(ui, &mut stroke, Alpha::OnlyBlend).changed();
+            stroke_changed |= color_button(ui, &mut stroke).changed();
             ui.label(RichText::new("Grosor").color(theme::TEXT_DIM));
             width_changed |= ui
                 .add(
@@ -494,7 +494,7 @@ fn document_props(app: &mut TrazoApp, ui: &mut egui::Ui) {
     let mut bg = theme::to_color32(app.doc.background);
     ui.horizontal(|ui| {
         ui.label(RichText::new("Fondo").color(theme::TEXT_DIM));
-        if color_edit_button_srgba(ui, &mut bg, Alpha::OnlyBlend).changed() {
+        if color_button(ui, &mut bg).changed() {
             app.edit().background = theme::from_color32(bg);
         }
     });
@@ -504,4 +504,17 @@ fn document_props(app: &mut TrazoApp, ui: &mut egui::Ui) {
             .color(theme::TEXT_DIM)
             .size(11.5),
     );
+}
+
+/// Botón de color con borde de contraste: sin él, una muestra oscura se pierde
+/// sobre el panel oscuro (y una clara sobre un tema claro).
+fn color_button(ui: &mut egui::Ui, color: &mut Color32) -> egui::Response {
+    let r = color_edit_button_srgba(ui, color, Alpha::OnlyBlend);
+    ui.painter().rect_stroke(
+        r.rect,
+        2.0,
+        Stroke::new(1.0, theme::TEXT_DIM),
+        StrokeKind::Outside,
+    );
+    r
 }

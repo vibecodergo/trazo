@@ -781,7 +781,7 @@ pub fn demo_document() -> Document {
         },
         Style {
             fill: Some(Color::rgb(0x8f, 0xb5, 0x73)),
-            stroke: Some(Color::rgb(0x1b, 0x1d, 0x1c)),
+            stroke: Some(Color::rgb(0x4d, 0x6b, 0x3c)),
             stroke_width: 3.0,
         },
     );
