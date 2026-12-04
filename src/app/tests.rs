@@ -1105,3 +1105,20 @@ fn edit_menu_clipboard_entries_follow_state() {
     assert_eq!(h.app.doc.shapes.len(), 4);
     assert!(h.app.history.undo.len() == 1);
 }
+
+#[test]
+fn copy_of_only_hidden_shapes_sends_no_empty_svg() {
+    let (d, [a, ..]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a];
+    ev_frame(&mut h, Event::Copy);
+    assert_eq!(h.copied.len(), 1);
+    h.app.doc.get_mut(a).unwrap().visible = false;
+    h.app.selection = vec![a];
+    ev_frame(&mut h, Event::Copy);
+    assert_eq!(h.copied.len(), 1, "no se envía un SVG vacío");
+    // El portapapeles interno sí guarda la forma: el menú Pegar sigue funcionando.
+    assert_eq!(h.app.clipboard.len(), 1);
+    h.app.run_action(Action::Paste);
+    assert_eq!(h.app.doc.shapes.len(), 4);
+}

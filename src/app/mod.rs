@@ -429,7 +429,11 @@ impl TrazoApp {
     fn copy_selection(&mut self) {
         let clip = ops::copy_shapes(&self.doc, &self.selection);
         let ids: Vec<u64> = clip.iter().map(|s| s.id).collect();
-        self.copy_text_out = Some(export_svg::selection_svg(&self.doc, &ids));
+        // Con solo formas ocultas no hay nada que dibujar: no se manda un SVG vacío
+        // al portapapeles del sistema (se conserva lo que hubiera).
+        if clip.iter().any(|s| s.visible) {
+            self.copy_text_out = Some(export_svg::selection_svg(&self.doc, &ids));
+        }
         self.clipboard = clip;
     }
 

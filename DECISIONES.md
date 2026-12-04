@@ -227,6 +227,17 @@ Verificaciones de APIs en D13; diseño en `docs/tanda2/diseno.md` (sección B).
    feature de Cargo `portapapeles-sistema = ["eframe/clipboard"]`, desactivada por
    defecto; las features por defecto de eframe no cambian. Con ella
    `cargo clippy --all-targets --features portapapeles-sistema` compila sin avisos.
-   Cargo.lock incluye los 6 paquetes añadidos aunque no se compilen de serie. No se
-   comprueba automáticamente que el SVG llegue al portapapeles del sistema.
+   `arboard` ya estaba en `Cargo.lock`; los 6 paquetes nuevos son `calloop`,
+   `calloop-wayland-source`, `smithay-client-toolkit`, `smithay-clipboard`,
+   `wayland-protocols-experimental` y `wayland-protocols-misc` (no se compilan de serie).
+   `cargo clippy --all-targets --features portapapeles-sistema` se comprobó sin avisos
+   (también lo verificó el Evaluador). No se comprueba automáticamente que el SVG llegue
+   al portapapeles del sistema.
 6. `12-menu-editar.png` regenerada (tres entradas más).
+7. Si la selección copiada solo tiene formas ocultas, Copiar guarda las formas en el
+   portapapeles interno pero **no** llama a `copy_text` (no se manda un SVG vacío y se
+   conserva lo que hubiera). Si el portapapeles de respaldo estaba vacío, Ctrl+V no
+   emite `Event::Paste`, pero el menú Editar → Pegar sigue funcionando.
+8. Cortar, igual que Suprimir, actúa también sobre formas bloqueadas elegidas desde
+   Capas (comportamiento previo de Suprimir). `paste_offset` solo compara la primera
+   forma del portapapeles con las del documento.
