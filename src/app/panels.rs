@@ -104,23 +104,27 @@ fn layers(app: &mut TrazoApp, ui: &mut egui::Ui) {
         return;
     }
 
-    egui::ScrollArea::vertical()
-        .id_salt("layers_scroll")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            let rows: Vec<(u64, String, bool, bool)> = app
-                .doc
-                .shapes
-                .iter()
-                .rev()
-                .map(|s| (s.id, s.name.clone(), s.visible, s.locked))
-                .collect();
-            for (id, name, visible, locked) in rows {
-                layer_row(app, ui, id, &name, visible, locked);
-            }
-        });
+    // Lista virtualizada: solo se maquetan las filas visibles.
+    let n = app.doc.shapes.len();
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 1.0;
+        egui::ScrollArea::vertical()
+            .id_salt("layers_scroll")
+            .auto_shrink([false, false])
+            .show_rows(ui, LAYER_ROW_H, n, |ui, range| {
+                for row in range {
+                    // La fila 0 es la forma de más arriba (última del documento).
+                    let Some(s) = app.doc.shapes.get(n - 1 - row) else {
+                        continue;
+                    };
+                    let (id, name, visible, locked) = (s.id, s.name.clone(), s.visible, s.locked);
+                    layer_row(app, ui, id, &name, visible, locked);
+                }
+            });
+    });
 }
+
+const LAYER_ROW_H: f32 = 24.0;
 
 fn layer_row(
     app: &mut TrazoApp,
@@ -130,7 +134,7 @@ fn layer_row(
     visible: bool,
     locked: bool,
 ) {
-    let row_h = 24.0;
+    let row_h = LAYER_ROW_H;
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, row_h), Sense::click());
     app.layers.mark(format!("row:{id}"), rect);
