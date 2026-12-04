@@ -178,6 +178,40 @@ pub fn to_svg(doc: &Document) -> String {
     out
 }
 
+/// SVG con solo las formas `ids` (visibles, en orden z) y sin fondo. El `viewBox`
+/// es el rectángulo que las contiene, con el trazo incluido (y mínimo 1 x 1); sin
+/// formas se usa la mesa de trabajo. Es lo que Copiar deja en el portapapeles.
+pub fn selection_svg(doc: &Document, ids: &[u64]) -> String {
+    let shapes: Vec<&Shape> = doc
+        .shapes
+        .iter()
+        .filter(|s| s.visible && ids.contains(&s.id))
+        .collect();
+    let bounds = shapes
+        .iter()
+        .map(|s| s.bounds_with_stroke())
+        .reduce(|a, b| a.union(&b))
+        .unwrap_or_else(|| doc.artboard());
+    let (x, y) = (fmt_num(bounds.min.x), fmt_num(bounds.min.y));
+    let (w, h) = (
+        fmt_num(bounds.width().max(1.0)),
+        fmt_num(bounds.height().max(1.0)),
+    );
+    let mut out = String::new();
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    let _ = writeln!(
+        out,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\" width=\"{w}\" height=\"{h}\" viewBox=\"{x} {y} {w} {h}\">"
+    );
+    for s in shapes {
+        if let Some(el) = shape_element(s) {
+            let _ = writeln!(out, "  {el}");
+        }
+    }
+    out.push_str("</svg>\n");
+    out
+}
+
 pub fn save_svg(doc: &Document, path: impl AsRef<std::path::Path>) -> Result<(), String> {
     std::fs::write(path.as_ref(), to_svg(doc))
         .map_err(|e| format!("no se pudo escribir {}: {e}", path.as_ref().display()))
@@ -320,5 +354,43 @@ mod tests {
         assert!(line(ids[0]).contains(&attr) && line(ids[2]).contains(&attr));
         assert!(!line(ids[1]).contains("data-group"));
         assert!(!svg.contains("<g"), "sin <g>: el orden z se conserva");
+    }
+
+    #[test]
+    fn selection_svg_only_selected_with_stroke_bbox() {
+        let mut d = Document::new();
+        let a = d.add(
+            ShapeKind::Rect {
+                rect: Rect::from_xywh(10.0, 20.0, 30.0, 40.0),
+            },
+            Style {
+                fill: Some(Color::BLACK),
+                stroke: Some(Color::WHITE),
+                stroke_width: 4.0,
+            },
+        );
+        let b = d.add(
+            ShapeKind::Ellipse {
+                rect: Rect::from_xywh(100.0, 100.0, 10.0, 10.0),
+            },
+            Style::default(),
+        );
+        let hidden = d.add(
+            ShapeKind::Rect {
+                rect: Rect::from_xywh(0.0, 0.0, 1.0, 1.0),
+            },
+            Style::default(),
+        );
+        d.get_mut(hidden).unwrap().visible = false;
+        let svg = selection_svg(&d, &[a, hidden]);
+        assert!(svg.starts_with("<?xml"));
+        assert!(svg.contains("<svg "));
+        assert!(svg.contains("viewBox=\"8 18 34 44\""), "{svg}");
+        assert!(svg.contains(&format!("id=\"shape-{a}\"")));
+        assert!(!svg.contains(&format!("shape-{b}")) && !svg.contains("background"));
+        assert!(!svg.contains(&format!("shape-{hidden}")));
+        assert!(svg.trim_end().ends_with("</svg>"));
+        // Sin formas: la mesa de trabajo.
+        assert!(selection_svg(&d, &[]).contains("viewBox=\"0 0 800 600\""));
     }
 }

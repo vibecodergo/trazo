@@ -49,7 +49,7 @@ Estado: las fases 0 a 8 del `PLAN.md` están hechas, con revisión del superviso
 (`docs/revision-supervisor.md`) y binario de entrega en `dist/`.
 
 Lo que NO hace (ver «No implementado» en el README): editar nodos de una ruta ya
-creada, rotación, portapapeles (solo Ctrl+D duplica), texto, degradados,
+creada, rotación, portapapeles del sistema (hay uno interno, D15; Ctrl+D también duplica), texto, degradados,
 opacidad por forma, efectos, discontinuos y extremos de trazo, guías, rejilla, ajuste,
 alinear y distribuir, booleanas, importar SVG, selector de archivos nativo (hay un
 diálogo propio con campo de ruta, D5), varios documentos, archivos recientes,
@@ -110,6 +110,7 @@ es (0,0)-(width,height).
 - **`export_png.rs`**: `png_bytes(&Document, scale) -> Result<Vec<u8>, String>`,
   `export_png(doc, path, scale)`; usa `render_artboard`.
 - **`export_svg.rs`**: SVG escrito a mano. `to_svg(&Document) -> String`,
+  `selection_svg(&Document, ids) -> String` (solo esas formas, viewBox = bbox con trazo),
   `save_svg`, `path_data(&ShapeKind)`, `escape_xml`, `fmt_num`.
 - **`view.rs`**: `Camera { offset: Vec2, zoom: f32 }` (`MIN_ZOOM` 0,05, `MAX_ZOOM` 64):
   `world_to_screen`, `screen_to_world`, `pan`, `zoom_at(screen_point, factor)`,
@@ -279,16 +280,13 @@ cambio de modelo o esquema, y pruebas.
    romper el orden z), jerarquía en Capas y alcance de visible/locked del grupo; sería
    un cambio de formato (schema 3 con migración) y habría que revisar
    `validate_and_repair`.
-4. **Portapapeles.** Copiar, cortar y pegar dentro de la aplicación.
-   - Archivos: `src/app/mod.rs` (`Action::Copy/Cut/Paste`, atajos Ctrl+C/X/V, entradas en
-     Editar, campo `clipboard: Vec<Shape>` en `TrazoApp`), `src/ops.rs` (`paste` que
-     reasigna ids con `alloc_id`, regenera nombres y desplaza), `capturas.rs`.
-   - Modelo/esquema: ninguno si el portapapeles es interno. Si se quiere compartir con
-     otras aplicaciones, usar el texto del portapapeles con el JSON de las formas
-     (sin dependencias nuevas); si algo requiriese una dependencia, justificarlo.
-   - Pruebas: pegar crea ids nuevos y únicos; cortar = copiar + borrar en una sola
-     entrada de historial; pegar varias veces; que se conserven estilo y orden z; pegar
-     en un documento distinto.
+4. **Portapapeles** (hecho, D15): `TrazoApp.clipboard: Vec<Shape>` interno,
+   `Action::Copy/Cut/Paste` desde el menú Editar y desde `egui::Event::Copy/Cut/Paste/
+   PasteImage` (Ctrl+C/X/V no llegan como `Event::Key`; no se interceptan con un campo
+   de texto enfocado o un diálogo abierto). `ops::{copy_shapes, paste_offset, paste}` y
+   `export_svg::selection_svg`. Copiar manda siempre el SVG con `ctx.copy_text`
+   (`copy_text_out`, enviado al final de `show_ui`). Feature opcional
+   `portapapeles-sistema` (`eframe/clipboard`).
 5. **Alinear y distribuir.** Alinear a la selección o a la mesa; distribuir horizontal
    y verticalmente.
    - Archivos: `src/ops.rs` (`align(doc, ids, Align, to_artboard)`, `distribute`),

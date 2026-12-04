@@ -160,6 +160,7 @@ seleccionada.
 | Ctrl+E / Ctrl+Mayús+E | Exportar SVG / Exportar PNG |
 | Ctrl+Z / Ctrl+Mayús+Z o Ctrl+Y | Deshacer / Rehacer |
 | Ctrl+D | Duplicar (desplazado 10, 10) |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copiar / Cortar / Pegar formas (ver «Portapapeles») |
 | Ctrl+G / Ctrl+Mayús+G | Agrupar / Desagrupar las formas seleccionadas |
 | Supr o Retroceso | Eliminar |
 | Ctrl+A | Seleccionar todo lo visible y desbloqueado |
@@ -169,6 +170,21 @@ seleccionada.
 
 Los atajos no actúan mientras un campo de texto tiene el foco ni con un diálogo
 abierto.
+
+### Portapapeles
+
+Copiar, Cortar y Pegar (menú Editar o Ctrl+C / Ctrl+X / Ctrl+V) trabajan con las
+formas seleccionadas, que se guardan en un portapapeles interno de Trazo (en orden
+de apilado, con grupos incluidos; no forma parte del documento ni del historial).
+Pegar las coloca encima de todo, con ids nuevos y grupos nuevos, y las selecciona; si
+ya hay una forma idéntica en ese sitio se desplazan 10, 10 (de nuevo en cada pegado
+seguido). Cortar y Pegar son una entrada del historial; Copiar no. Con un campo de
+texto enfocado o un diálogo abierto los atajos los usa el campo.
+
+**Limitación**: por defecto el SVG de la selección que Copiar envía al portapapeles
+del sistema no sale de Trazo (solo se pega dentro de la aplicación). Compilando con
+`cargo build --release --features portapapeles-sistema` queda en el portapapeles del
+sistema como texto SVG; esa opción añade dependencias y hilos de fondo (ver D15).
 
 ### Grupos
 
@@ -222,7 +238,6 @@ Estas funciones no existen en esta versión:
   cambiar de estilo, pero sus nodos y puntos de control no se pueden mover, añadir
   ni borrar después de terminarla.
 - **Rotación** de formas.
-- **Portapapeles**: no hay copiar, cortar ni pegar (solo Duplicar, Ctrl+D).
 - **Texto**.
 - **Degradados, patrones, opacidad por forma y efectos** (sombras, desenfoque). El
   relleno y el trazo son colores sólidos; el canal alfa del color sí se respeta.

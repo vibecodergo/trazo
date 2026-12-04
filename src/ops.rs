@@ -7,7 +7,7 @@
 
 use crate::geom::{Rect, Vec2};
 use crate::hit::Handle;
-use crate::model::Document;
+use crate::model::{Document, Shape};
 use std::collections::HashMap;
 
 fn contains(ids: &[u64], id: u64) -> bool {
@@ -244,6 +244,68 @@ pub fn duplicate(doc: &mut Document, ids: &[u64], offset: Vec2) -> Vec<u64> {
         .map(|s| s.id)
         .filter(|id| new_ids.contains(id))
         .collect()
+}
+
+/// Copia (clona) las formas indicadas que existan, en orden z (fondo a frente).
+/// No modifica el documento; el resultado es lo que guarda el portapapeles.
+pub fn copy_shapes(doc: &Document, ids: &[u64]) -> Vec<Shape> {
+    doc.shapes
+        .iter()
+        .filter(|s| contains(ids, s.id))
+        .cloned()
+        .collect()
+}
+
+/// Máximo de desplazamientos de `paste_offset` (evita bucles con un documento
+/// absurdamente repleto de copias).
+const PASTE_MAX_STEPS: u32 = 1000;
+
+/// Paso con el que se desplaza una copia cuando el sitio está ocupado.
+const PASTE_STEP: f32 = 10.0;
+
+/// Desplazamiento con el que pegar `clip`: cero (misma posición) si no hay ya en
+/// el documento una forma con la geometría idéntica a la de la primera forma que
+/// se pegaría ahí; si la hay, se suma (10, 10) hasta encontrar un sitio libre
+/// (con un límite de `PASTE_MAX_STEPS`).
+pub fn paste_offset(doc: &Document, clip: &[Shape]) -> Vec2 {
+    let Some(first) = clip.first() else {
+        return Vec2::ZERO;
+    };
+    let mut offset = Vec2::ZERO;
+    for step in 0..=PASTE_MAX_STEPS {
+        let mut kind = first.kind.clone();
+        kind.map_points(|p| p + offset);
+        if !doc.shapes.iter().any(|s| s.kind == kind) {
+            break;
+        }
+        offset = Vec2::new(
+            (step + 1) as f32 * PASTE_STEP,
+            (step + 1) as f32 * PASTE_STEP,
+        );
+    }
+    offset
+}
+
+/// Pega `clip` encima de todo, desplazado `offset`, en el mismo orden z. Las formas
+/// reciben ids nuevos; los miembros de un mismo grupo copiado acaban en un único
+/// grupo nuevo (un grupo que queda con una sola forma se disuelve). Conserva
+/// nombre, estilo, visibilidad y bloqueo. Devuelve los ids nuevos en orden z; con
+/// el portapapeles vacío no cambia nada.
+pub fn paste(doc: &mut Document, clip: &[Shape], offset: Vec2) -> Vec<u64> {
+    let mut remap: HashMap<u64, u64> = HashMap::new();
+    let mut new_ids = Vec::with_capacity(clip.len());
+    for src in clip {
+        let mut copy = src.clone();
+        copy.id = doc.alloc_id();
+        if let Some(g) = copy.group {
+            copy.group = Some(*remap.entry(g).or_insert_with(|| doc.alloc_id()));
+        }
+        copy.kind.map_points(|p| p + offset);
+        new_ids.push(copy.id);
+        doc.shapes.push(copy);
+    }
+    normalize_groups(doc);
+    new_ids
 }
 
 /// Sube un puesto cada forma seleccionada (las que ya están arriba o tienen otra
@@ -652,5 +714,85 @@ mod tests {
         normalize_groups(&mut d);
         assert_eq!(group_of(&d, ids[0]), None);
         assert_eq!(group_of(&d, ids[1]), Some(60));
+    }
+
+    #[test]
+    fn paste_same_position_when_free_and_offset_when_taken() {
+        let (mut d, ids) = rect_doc(2);
+        let clip = copy_shapes(&d, &[ids[1], ids[0], 999]);
+        assert_eq!(
+            clip.iter().map(|s| s.id).collect::<Vec<_>>(),
+            vec![ids[0], ids[1]],
+            "en orden z"
+        );
+        // Los originales siguen ahí: se desplaza.
+        assert_eq!(paste_offset(&d, &clip), Vec2::new(10.0, 10.0));
+        // Tras cortar (borrar) el sitio está libre: misma posición.
+        delete(&mut d, &ids);
+        assert_eq!(paste_offset(&d, &clip), Vec2::ZERO);
+        let new = paste(&mut d, &clip, Vec2::ZERO);
+        assert_eq!(d.get(new[0]).unwrap().bounds(), clip[0].bounds());
+        assert_eq!(d.get(new[1]).unwrap().name, clip[1].name);
+        assert_eq!(order(&d), new, "se apilan arriba en el mismo orden");
+    }
+
+    #[test]
+    fn consecutive_pastes_shift_each_time() {
+        let (mut d, ids) = rect_doc(1);
+        let clip = copy_shapes(&d, &ids);
+        let o1 = paste_offset(&d, &clip);
+        let p1 = paste(&mut d, &clip, o1);
+        let o2 = paste_offset(&d, &clip);
+        let p2 = paste(&mut d, &clip, o2);
+        assert_eq!((o1, o2), (Vec2::new(10.0, 10.0), Vec2::new(20.0, 20.0)));
+        assert_eq!(d.get(p1[0]).unwrap().bounds().min, Vec2::new(10.0, 10.0));
+        assert_eq!(d.get(p2[0]).unwrap().bounds().min, Vec2::new(20.0, 20.0));
+    }
+
+    #[test]
+    fn paste_offset_is_bounded() {
+        let (mut d, ids) = rect_doc(1);
+        let clip = copy_shapes(&d, &ids);
+        // Ocupa todos los sitios posibles: debe terminar igualmente.
+        for k in 1..=(PASTE_MAX_STEPS + 1) {
+            let mut c = clip[0].clone();
+            c.id = d.alloc_id();
+            c.kind
+                .map_points(|p| p + Vec2::new(k as f32 * 10.0, k as f32 * 10.0));
+            d.shapes.push(c);
+        }
+        let o = paste_offset(&d, &clip);
+        assert_eq!(o.x, (PASTE_MAX_STEPS + 1) as f32 * 10.0);
+    }
+
+    #[test]
+    fn paste_remaps_groups_and_ids_are_unique() {
+        let (mut d, ids) = rect_doc(4);
+        let g = group(&mut d, &[ids[0], ids[1]]).unwrap();
+        let clip = copy_shapes(&d, &[ids[0], ids[1], ids[2]]);
+        let new = paste(&mut d, &clip, Vec2::new(5.0, 5.0));
+        assert_eq!(new.len(), 3);
+        let (ga, gb) = (group_of(&d, new[0]), group_of(&d, new[1]));
+        assert!(ga.is_some() && ga == gb && ga != Some(g));
+        assert_eq!(group_of(&d, new[2]), None);
+        assert_eq!(group_of(&d, ids[0]), Some(g), "el original sigue igual");
+        let mut all: Vec<u64> = d.shapes.iter().map(|s| s.id).collect();
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), d.shapes.len(), "ids únicos");
+        assert!(d.next_id > ga.unwrap() && d.next_id > *all.last().unwrap());
+        // Pegar solo un miembro de un grupo lo deja suelto.
+        let one = copy_shapes(&d, &[ids[0]]);
+        let p = paste(&mut d, &one, Vec2::ZERO);
+        assert_eq!(group_of(&d, p[0]), None);
+    }
+
+    #[test]
+    fn paste_empty_clipboard_changes_nothing() {
+        let (mut d, _) = rect_doc(2);
+        let snap = d.clone();
+        assert_eq!(paste_offset(&d, &[]), Vec2::ZERO);
+        assert!(paste(&mut d, &[], Vec2::ZERO).is_empty());
+        assert_eq!(d, snap);
     }
 }

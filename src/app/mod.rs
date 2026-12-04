@@ -14,7 +14,7 @@ mod tests;
 
 use crate::geom::{Rect, Vec2};
 use crate::history::History;
-use crate::model::{Color, Document, PathNode, ShapeKind, Style};
+use crate::model::{Color, Document, PathNode, Shape, ShapeKind, Style};
 use crate::view::Camera;
 use crate::{export_png, export_svg, io, ops};
 use dialogs::{AfterDiscard, Dialog, DialogKind, DialogResult};
@@ -85,6 +85,9 @@ pub enum Action {
     Redo,
     Duplicate,
     Delete,
+    Copy,
+    Cut,
+    Paste,
     Group,
     Ungroup,
     SelectAll,
@@ -119,6 +122,12 @@ pub struct TrazoApp {
     pub canvas: canvas::CanvasState,
     pub layers: panels::LayersState,
     pub dialog: Option<Dialog>,
+    /// Portapapeles interno (formas en orden z). No es parte del documento ni del
+    /// historial.
+    pub clipboard: Vec<Shape>,
+    /// SVG que Copiar quiere dejar en el portapapeles del sistema; `show_ui` lo envía
+    /// con `Context::copy_text` (así Ctrl+V siempre recibe un `Event::Paste`).
+    copy_text_out: Option<String>,
     pub smoke: Option<smoke::Smoke>,
     pub capturas: Option<capturas::Capturas>,
     saved_doc: Document,
@@ -156,6 +165,8 @@ impl TrazoApp {
             canvas: canvas::CanvasState::default(),
             layers: panels::LayersState::default(),
             dialog: None,
+            clipboard: Vec::new(),
+            copy_text_out: None,
             smoke: None,
             capturas: None,
             pending: None,
@@ -404,6 +415,24 @@ impl TrazoApp {
             .any(|s| s.group.is_some())
     }
 
+    /// "Copiada 1 forma" / "Copiadas 3 formas".
+    fn count_msg(n: usize, sing: &str, plur: &str) -> String {
+        if n == 1 {
+            format!("{sing} 1 forma")
+        } else {
+            format!("{plur} {n} formas")
+        }
+    }
+
+    /// Copia la selección al portapapeles interno y prepara el SVG para el del
+    /// sistema. No toca el historial.
+    fn copy_selection(&mut self) {
+        let clip = ops::copy_shapes(&self.doc, &self.selection);
+        let ids: Vec<u64> = clip.iter().map(|s| s.id).collect();
+        self.copy_text_out = Some(export_svg::selection_svg(&self.doc, &ids));
+        self.clipboard = clip;
+    }
+
     pub fn run_action(&mut self, action: Action) {
         match action {
             Action::New => {
@@ -447,6 +476,35 @@ impl TrazoApp {
                     let ids = std::mem::take(&mut self.selection);
                     ops::delete(self.edit(), &ids);
                     self.commit_pending();
+                }
+            }
+            Action::Copy => {
+                if self.can_edit_selection() {
+                    self.copy_selection();
+                    let n = self.clipboard.len();
+                    self.set_status(Self::count_msg(n, "Copiada", "Copiadas"));
+                }
+            }
+            Action::Cut => {
+                if self.can_edit_selection() {
+                    self.copy_selection();
+                    let ids = std::mem::take(&mut self.selection);
+                    ops::delete(self.edit(), &ids);
+                    self.commit_pending();
+                    let n = self.clipboard.len();
+                    self.set_status(Self::count_msg(n, "Cortada", "Cortadas"));
+                }
+            }
+            Action::Paste => {
+                if self.clipboard.is_empty() {
+                    self.set_status("El portapapeles de Trazo está vacío");
+                } else {
+                    let clip = self.clipboard.clone();
+                    let offset = ops::paste_offset(&self.doc, &clip);
+                    self.selection = ops::paste(self.edit(), &clip, offset);
+                    self.commit_pending();
+                    let n = self.selection.len();
+                    self.set_status(Self::count_msg(n, "Pegada", "Pegadas"));
                 }
             }
             Action::Group => {
@@ -522,6 +580,16 @@ impl TrazoApp {
         let n = Modifiers::NONE;
         ctx.input_mut(|i| {
             let mut out = Vec::new();
+            // Con `clipboard_shortcuts` (por defecto) Ctrl+C/X/V no llegan como
+            // `Event::Key` sino como estos eventos (ver D13).
+            for ev in &i.events {
+                match ev {
+                    egui::Event::Copy => out.push(Action::Copy),
+                    egui::Event::Cut => out.push(Action::Cut),
+                    egui::Event::Paste(_) | egui::Event::PasteImage(_) => out.push(Action::Paste),
+                    _ => {}
+                }
+            }
             // Primero las combinaciones con Mayús (la comparación es "lógica").
             if i.consume_key(cs, Key::S) {
                 out.push(Action::SaveAs);
@@ -671,6 +739,9 @@ impl TrazoApp {
                     ),
                     ("Duplicar", "Ctrl+D", Action::Duplicate, has_sel),
                     ("Eliminar", "Supr", Action::Delete, has_sel),
+                    ("Copiar", "Ctrl+C", Action::Copy, has_sel),
+                    ("Cortar", "Ctrl+X", Action::Cut, has_sel),
+                    ("Pegar", "Ctrl+V", Action::Paste, !self.clipboard.is_empty()),
                     ("Agrupar", "Ctrl+G", Action::Group, self.can_group()),
                     (
                         "Desagrupar",
@@ -814,6 +885,10 @@ impl TrazoApp {
             )
             .show(ui, |ui| panels::side_panel(self, ui));
         egui::CentralPanel::no_frame().show(ui, |ui| canvas::show(self, ui));
+
+        if let Some(svg) = self.copy_text_out.take() {
+            ctx.copy_text(svg);
+        }
 
         self.handle_close_request(&ctx);
         self.show_dialog(&ctx);

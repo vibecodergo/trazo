@@ -16,6 +16,8 @@ struct Harness {
     commands: Vec<egui::ViewportCommand>,
     /// Última imagen completa subida a la textura del lienzo.
     canvas_image: Option<std::sync::Arc<egui::ColorImage>>,
+    /// Textos enviados con `copy_text` (portapapeles del sistema) en todos los frames.
+    copied: Vec<String>,
 }
 
 impl Harness {
@@ -31,6 +33,7 @@ impl Harness {
             close_request: false,
             commands: Vec::new(),
             canvas_image: None,
+            copied: Vec::new(),
         };
         h.frames(2);
         h
@@ -61,6 +64,11 @@ impl Harness {
                     let egui::epaint::ImageData::Color(img) = &delta.image;
                     self.canvas_image = Some(img.clone());
                 }
+            }
+        }
+        for c in &out.platform_output.commands {
+            if let egui::OutputCommand::CopyText(t) = c {
+                self.copied.push(t.clone());
             }
         }
         out.textures_delta.clear();
@@ -989,4 +997,111 @@ fn can_group_ignores_duplicate_ids_in_selection() {
     let mut h = Harness::new(d);
     h.app.selection = vec![a, a];
     assert!(!h.app.can_group());
+}
+
+fn ev_frame(h: &mut Harness, ev: Event) {
+    h.frame(vec![ev]);
+    h.frames(1);
+}
+
+#[test]
+fn copy_paste_creates_shifted_copies_with_one_entry_each() {
+    let (d, [a, b, _]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a, b];
+    ev_frame(&mut h, Event::Copy);
+    assert_eq!(h.app.doc.shapes.len(), 3);
+    assert!(h.app.history.undo.is_empty(), "copiar no toca el historial");
+    assert_eq!(h.app.status.text, "Copiadas 2 formas");
+    // Copiar siempre escribe el SVG con copy_text (para que Ctrl+V llegue).
+    assert_eq!(h.copied.len(), 1);
+    assert!(h.copied[0].contains("<svg"));
+    ev_frame(&mut h, Event::Paste("x".into()));
+    assert_eq!(h.app.doc.shapes.len(), 5);
+    let new = h.app.selection.clone();
+    assert_eq!(new.len(), 2);
+    assert!(!new.contains(&a) && !new.contains(&b));
+    assert_eq!(
+        h.app.doc.get(new[0]).unwrap().bounds().min,
+        Vec2::new(20.0, 20.0)
+    );
+    assert_eq!(h.app.history.undo.len(), 1);
+    // Segundo pegado: desplazado otra vez.
+    ev_frame(&mut h, Event::Paste("x".into()));
+    let second = h.app.selection.clone();
+    assert_eq!(
+        h.app.doc.get(second[0]).unwrap().bounds().min,
+        Vec2::new(30.0, 30.0)
+    );
+    assert_eq!(h.app.history.undo.len(), 2);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.doc.shapes.len(), 3);
+}
+
+#[test]
+fn cut_is_one_entry_and_undo_restores() {
+    let (d, [a, b, _]) = three_shapes();
+    let mut h = Harness::new(d);
+    let before = h.app.doc.clone();
+    h.app.selection = vec![a, b];
+    ev_frame(&mut h, Event::Cut);
+    assert_eq!(h.app.doc.shapes.len(), 1);
+    assert_eq!(h.app.history.undo.len(), 1);
+    assert!(h.copied.last().is_some_and(|t| t.contains("<svg")));
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.doc, before);
+    // Cortar y pegar: el sitio está libre, misma posición.
+    h.app.selection = vec![a];
+    ev_frame(&mut h, Event::Cut);
+    ev_frame(&mut h, Event::Paste("x".into()));
+    let n = h.app.selection[0];
+    assert_eq!(
+        h.app.doc.get(n).unwrap().bounds(),
+        before.get(a).unwrap().bounds()
+    );
+}
+
+#[test]
+fn paste_with_empty_clipboard_does_nothing() {
+    let (d, _) = three_shapes();
+    let mut h = Harness::new(d);
+    ev_frame(&mut h, Event::Paste("x".into()));
+    assert_eq!(h.app.doc.shapes.len(), 3);
+    assert!(h.app.history.undo.is_empty());
+    assert_eq!(h.app.status.text, "El portapapeles de Trazo está vacío");
+}
+
+#[test]
+fn clipboard_events_ignored_with_text_field_focus() {
+    let (d, [a, ..]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a];
+    ev_frame(&mut h, Event::Copy);
+    // Foco en un campo de texto (renombrar una capa): Pegar no crea formas.
+    h.app.layers.renaming = Some((a, "x".to_string()));
+    h.app.layers.focus_pending = true;
+    h.frames(4);
+    assert!(h.ctx.egui_wants_keyboard_input());
+    ev_frame(&mut h, Event::Paste("hola".into()));
+    ev_frame(&mut h, Event::Cut);
+    assert_eq!(
+        h.app.doc.shapes.len(),
+        3,
+        "el campo de texto se queda los eventos"
+    );
+    assert_eq!(h.app.clipboard.len(), 1);
+}
+
+#[test]
+fn edit_menu_clipboard_entries_follow_state() {
+    let (d, [a, ..]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.run_action(Action::Paste);
+    assert!(h.app.doc.shapes.len() == 3);
+    h.app.selection = vec![a];
+    h.app.run_action(Action::Copy);
+    h.app.run_action(Action::Paste);
+    assert_eq!(h.app.doc.shapes.len(), 4);
+    assert!(h.app.history.undo.len() == 1);
 }

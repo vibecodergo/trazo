@@ -200,3 +200,33 @@ Diseño en `docs/tanda2/diseno.md` (sección A). Decisiones concretas:
    3 px en el borde izquierdo de la fila (más una línea en el tooltip).
 9. Captura nueva `13-grupo-seleccionado.png`; `12-menu-editar.png` se regeneró
    porque el menú tiene dos entradas más.
+
+## D15. Portapapeles (tanda 2, punto B)
+
+Verificaciones de APIs en D13; diseño en `docs/tanda2/diseno.md` (sección B).
+
+1. **Interno**: `TrazoApp.clipboard: Vec<Shape>` en orden z; fuera del documento y
+   del historial. `ops::copy_shapes`, `ops::paste_offset` y `ops::paste` son puras.
+2. **Pegar**: ids nuevos y grupos nuevos (los miembros de un mismo grupo copiado
+   acaban en un único grupo nuevo; un grupo que queda con una forma se disuelve),
+   conserva nombre y estilo, se apila arriba y se selecciona. Misma posición si no hay
+   ya una forma con geometría idéntica a la primera pegada; si la hay, desplazamiento
+   (10, 10) × k hasta un sitio libre, con tope de 1000 pasos. Cortar y Pegar: una entrada
+   cada uno; Copiar no toca el historial. Pegar sin nada copiado solo informa en la
+   barra de estado.
+3. **Eventos**: con `clipboard_shortcuts` Ctrl+C/X/V llegan como `Event::Copy/Cut/Paste`
+   (y `PasteImage`), no como `Event::Key` (D13). Se tratan en `collect_shortcuts`, que ya
+   se calla con un diálogo abierto o un campo de texto con foco, para no robarle los
+   eventos al widget.
+4. **Copiar siempre llama a `ctx.copy_text(svg)`** (`export_svg::selection_svg`): `Paste`
+   solo se emite si el texto del portapapeles no está vacío, y así Ctrl+V siempre llega.
+5. **Portapapeles del sistema opcional**: eframe se compila sin `clipboard` (D1) y sin
+   ella el SVG copiado no sale del proceso (egui-winit lo guarda en un `String`). La
+   feature `clipboard` añade `arboard` y `smithay-clipboard` (+6 crates), que crean
+   hilos de fondo permanentes (D13), contra la regla de no tener hilos. Por eso es la
+   feature de Cargo `portapapeles-sistema = ["eframe/clipboard"]`, desactivada por
+   defecto; las features por defecto de eframe no cambian. Con ella
+   `cargo clippy --all-targets --features portapapeles-sistema` compila sin avisos.
+   Cargo.lock incluye los 6 paquetes añadidos aunque no se compilen de serie. No se
+   comprueba automáticamente que el SVG llegue al portapapeles del sistema.
+6. `12-menu-editar.png` regenerada (tres entradas más).
