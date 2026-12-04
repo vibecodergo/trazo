@@ -160,6 +160,7 @@ seleccionada.
 | Ctrl+E / Ctrl+Mayús+E | Exportar SVG / Exportar PNG |
 | Ctrl+Z / Ctrl+Mayús+Z o Ctrl+Y | Deshacer / Rehacer |
 | Ctrl+D | Duplicar (desplazado 10, 10) |
+| Ctrl+G / Ctrl+Mayús+G | Agrupar / Desagrupar las formas seleccionadas |
 | Supr o Retroceso | Eliminar |
 | Ctrl+A | Seleccionar todo lo visible y desbloqueado |
 | Flechas (Mayús) | Mover 1 (10) unidades |
@@ -168,6 +169,20 @@ seleccionada.
 
 Los atajos no actúan mientras un campo de texto tiene el foco ni con un diálogo
 abierto.
+
+### Grupos
+
+Con dos o más formas seleccionadas, Ctrl+G (o Editar → Agrupar) las reúne en un
+grupo; Ctrl+Mayús+G (Editar → Desagrupar) lo deshace. Un clic o una marquesina en
+el lienzo sobre un miembro selecciona el grupo entero, y mover o escalar actúa
+sobre todos (las formas bloqueadas u ocultas del grupo no se tocan). Agrupar no
+cambia el orden de apilado. Desde el panel Capas se sigue pudiendo elegir un
+miembro suelto (para cambiar su estilo o nombre); una barra de color a la
+izquierda de la fila indica que pertenece a un grupo. Un grupo es de un solo
+nivel (no se anida) y si se queda con una sola forma se disuelve. Duplicar un
+grupo crea otro grupo nuevo con las copias.
+
+![Grupo seleccionado](docs/capturas/13-grupo-seleccionado.png)
 
 ### Deshacer y cambios sin guardar
 
@@ -179,7 +194,11 @@ ventana con cambios sin guardar piden confirmación («Descartar cambios» o
 
 ## Archivos
 
-- **`.trazo.json`**: JSON con `schema_version` (actual: 1), `app` y `document`.
+- **`.trazo.json`**: JSON con `schema_version` (actual: 2), `app` y `document`.
+  - La versión 2 añade los grupos: cada forma de un grupo lleva `"group": <id>`
+    (el campo no aparece en las formas sueltas). Los archivos de la versión 1
+    siguen abriéndose (se migran al guardar como versión 2); una versión antigua
+    de Trazo no abre los archivos v2.
   - Los colores se guardan como `"#rrggbb"` o `"#rrggbbaa"`.
   - Al abrir se rechazan versiones más nuevas que la soportada y documentos
     inválidos (ids duplicados, grosores negativos, coordenadas no finitas), con un
@@ -187,7 +206,8 @@ ventana con cambios sin guardar piden confirmación («Descartar cambios» o
 - **SVG**:
   - `viewBox="0 0 ancho alto"`, con el fondo como `<rect>`.
   - Exporta solo las formas visibles, en orden.
-  - Cada forma lleva `id="shape-N"` y `data-name`.
+  - Cada forma lleva `id="shape-N"` y `data-name`; las de un grupo añaden
+    `data-group="<id>"` (sin envolverlas en `<g>`, para no alterar el orden).
 - **PNG**: se rasteriza la mesa de trabajo a escala 1x o 2x, con el mismo
   renderizador que el lienzo.
 
@@ -202,7 +222,6 @@ Estas funciones no existen en esta versión:
   cambiar de estilo, pero sus nodos y puntos de control no se pueden mover, añadir
   ni borrar después de terminarla.
 - **Rotación** de formas.
-- **Grupos**.
 - **Portapapeles**: no hay copiar, cortar ni pegar (solo Duplicar, Ctrl+D).
 - **Texto**.
 - **Degradados, patrones, opacidad por forma y efectos** (sombras, desenfoque). El

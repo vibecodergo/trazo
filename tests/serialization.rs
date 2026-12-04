@@ -71,7 +71,7 @@ fn schema_version_missing_future_zero_non_integer() {
     assert_eq!(from_json(&with_version(serde_json::Value::Null)), Err(IoError::MissingVersion));
 
     let e = from_json(&with_version(serde_json::json!(SCHEMA_VERSION + 1))).unwrap_err();
-    assert_eq!(e, IoError::UnsupportedVersion { found: 2, supported: SCHEMA_VERSION });
+    assert_eq!(e, IoError::UnsupportedVersion { found: SCHEMA_VERSION as u64 + 1, supported: SCHEMA_VERSION });
     assert!(e.to_string().contains("actualiza"));
     let e = from_json(&with_version(serde_json::json!(u64::MAX))).unwrap_err();
     assert!(matches!(e, IoError::UnsupportedVersion { found: u64::MAX, .. }));
@@ -80,7 +80,8 @@ fn schema_version_missing_future_zero_non_integer() {
     for v in [serde_json::json!(1.5), serde_json::json!(1.0), serde_json::json!(-1), serde_json::json!("1"), serde_json::json!([1]), serde_json::json!(true)] {
         assert!(from_json(&with_version(v.clone())).is_err(), "schema_version {v} debe rechazarse");
     }
-    // Y la versión actual sí carga.
+    // La versión actual y la anterior (se migra) sí cargan.
+    assert!(from_json(&with_version(serde_json::json!(SCHEMA_VERSION))).is_ok());
     assert!(from_json(&with_version(serde_json::json!(1))).is_ok());
 }
 
@@ -219,4 +220,57 @@ fn handwritten_fixture_loads() {
     assert_eq!(d.shapes.iter().map(|s| s.id).collect::<Vec<_>>(), vec![1, 7, 3, 4]);
     // Y vuelve a guardarse y cargarse igual.
     assert_eq!(from_json(&to_json(&d)).unwrap(), d);
+}
+
+#[test]
+fn v1_fixture_opens_and_migrates() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ejemplo-v1.trazo.json");
+    let text = std::fs::read_to_string(path).unwrap();
+    let raw: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(raw["schema_version"], 1, "el fixture es de la versión 1");
+    let d = load(path).expect("un archivo v1 debe abrirse");
+    assert_eq!(d.shapes.len(), 4);
+    assert!(d.shapes.iter().all(|s| s.group.is_none()), "v1 no tiene grupos");
+    // Al guardar se escribe la versión actual y se vuelve a leer igual.
+    let json = to_json(&d);
+    let j: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(j["schema_version"], SCHEMA_VERSION);
+    assert!(!json.contains("\"group\""), "sin grupos no se escribe el campo");
+    assert_eq!(from_json(&json).unwrap(), d);
+}
+
+#[test]
+fn groups_roundtrip_and_repair() {
+    let mut d = sample_doc();
+    let ids: Vec<u64> = d.shapes.iter().map(|s| s.id).collect();
+    let g = trazo::ops::group(&mut d, &[ids[0], ids[2]]).unwrap();
+    let json = to_json(&d);
+    assert!(json.contains(&format!("\"group\": {g}")));
+    let back = from_json(&json).unwrap();
+    assert_eq!(back, d);
+    assert_eq!(back.get(ids[0]).unwrap().group, Some(g));
+    assert!(back.next_id > g);
+
+    let set = |f: &dyn Fn(&mut serde_json::Value)| {
+        let mut j: serde_json::Value = serde_json::from_str(&json).unwrap();
+        f(&mut j);
+        from_json(&j.to_string())
+    };
+    // Id de grupo 0 o mayor que MAX_ID: inválido.
+    for bad in [0u64, (1u64 << 53) + 1] {
+        let r = set(&|j| j["document"]["shapes"][0]["group"] = serde_json::json!(bad));
+        assert!(matches!(r, Err(IoError::InvalidDocument(_))), "grupo {bad}");
+    }
+    // Un grupo de una sola forma se disuelve al cargar.
+    let r = set(&|j| j["document"]["shapes"][2]["group"] = serde_json::Value::Null).unwrap();
+    assert!(r.shapes.iter().all(|s| s.group.is_none()));
+    // next_id se repara por encima de los ids de grupo.
+    let r = set(&|j| {
+        j["document"]["next_id"] = serde_json::json!(1);
+        for i in [0, 2] {
+            j["document"]["shapes"][i]["group"] = serde_json::json!(900);
+        }
+    })
+    .unwrap();
+    assert_eq!(r.next_id, 901);
 }

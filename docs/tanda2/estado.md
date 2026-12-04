@@ -4,7 +4,7 @@
 |-------|--------|--------|
 | Base en verde (`cargo test`, `clippy`) | hecho | — |
 | D13 (APIs verificadas) | hecho | — |
-| A. Grupos | pendiente | |
+| A. Grupos | hecho (pendiente de revisión) | ver `git log` ("grupos: agrupar y desagrupar") |
 | B. Portapapeles | pendiente | |
 | C. Alinear y distribuir | pendiente | |
 | Revisión Evaluador | pendiente | |

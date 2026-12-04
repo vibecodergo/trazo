@@ -85,6 +85,8 @@ pub enum Action {
     Redo,
     Duplicate,
     Delete,
+    Group,
+    Ungroup,
     SelectAll,
     Escape,
     Enter,
@@ -378,6 +380,26 @@ impl TrazoApp {
         !self.selection.is_empty()
     }
 
+    /// Agrupar aplica con 2 o más formas seleccionadas que no sean ya, todas
+    /// juntas, un mismo grupo.
+    pub fn can_group(&self) -> bool {
+        let groups: Vec<Option<u64>> = self
+            .selection
+            .iter()
+            .filter_map(|id| self.doc.get(*id))
+            .map(|s| s.group)
+            .collect();
+        groups.len() >= 2 && !(groups[0].is_some() && groups.iter().all(|g| *g == groups[0]))
+    }
+
+    /// Desagrupar aplica si alguna forma seleccionada pertenece a un grupo.
+    pub fn can_ungroup(&self) -> bool {
+        self.selection
+            .iter()
+            .filter_map(|id| self.doc.get(*id))
+            .any(|s| s.group.is_some())
+    }
+
     pub fn run_action(&mut self, action: Action) {
         match action {
             Action::New => {
@@ -420,6 +442,27 @@ impl TrazoApp {
                 if self.can_edit_selection() {
                     let ids = std::mem::take(&mut self.selection);
                     ops::delete(self.edit(), &ids);
+                    self.commit_pending();
+                }
+            }
+            Action::Group => {
+                if self.can_group() {
+                    let ids = self.selection.clone();
+                    if ops::group(self.edit(), &ids).is_some() {
+                        self.selection = ops::expand_to_groups(&self.doc, &ids);
+                        let n = self.selection.len();
+                        self.set_status(format!("Agrupadas {n} formas"));
+                    }
+                    self.commit_pending();
+                }
+            }
+            Action::Ungroup => {
+                if self.can_ungroup() {
+                    let ids = ops::expand_to_groups(&self.doc, &self.selection);
+                    if ops::ungroup(self.edit(), &ids) {
+                        self.selection = ids;
+                        self.set_status("Grupo deshecho");
+                    }
                     self.commit_pending();
                 }
             }
@@ -485,6 +528,9 @@ impl TrazoApp {
             if i.consume_key(cs, Key::Z) {
                 out.push(Action::Redo);
             }
+            if i.consume_key(cs, Key::G) {
+                out.push(Action::Ungroup);
+            }
             let pairs = [
                 (Key::N, Action::New),
                 (Key::O, Action::Open),
@@ -493,6 +539,7 @@ impl TrazoApp {
                 (Key::Z, Action::Undo),
                 (Key::Y, Action::Redo),
                 (Key::D, Action::Duplicate),
+                (Key::G, Action::Group),
                 (Key::A, Action::SelectAll),
                 (Key::Num0, Action::FitView),
             ];
@@ -620,6 +667,13 @@ impl TrazoApp {
                     ),
                     ("Duplicar", "Ctrl+D", Action::Duplicate, has_sel),
                     ("Eliminar", "Supr", Action::Delete, has_sel),
+                    ("Agrupar", "Ctrl+G", Action::Group, self.can_group()),
+                    (
+                        "Desagrupar",
+                        "Ctrl+Mayús+G",
+                        Action::Ungroup,
+                        self.can_ungroup(),
+                    ),
                 ];
                 for (label, sc, a, enabled) in items {
                     if ui

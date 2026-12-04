@@ -103,11 +103,15 @@ pub fn path_data(kind: &ShapeKind) -> String {
 }
 
 fn shape_element(shape: &Shape) -> Option<String> {
-    let ident = format!(
+    let mut ident = format!(
         "id=\"shape-{}\" data-name=\"{}\"",
         shape.id,
         escape_xml(&shape.name)
     );
+    // Los grupos se marcan en cada miembro (sin `<g>`, para no romper el orden z).
+    if let Some(g) = shape.group {
+        let _ = write!(ident, " data-group=\"{g}\"");
+    }
     let style = style_attrs(shape);
     let el = match &shape.kind {
         ShapeKind::Rect { rect } => {
@@ -290,5 +294,31 @@ mod tests {
         let i1 = svg.find("shape-1").unwrap();
         let i4 = svg.find("shape-4").unwrap();
         assert!(i_bg < i1 && i1 < i4);
+    }
+
+    #[test]
+    fn group_members_carry_data_group() {
+        let mut d = Document::new();
+        let mut ids = Vec::new();
+        for i in 0..3 {
+            ids.push(d.add(
+                ShapeKind::Rect {
+                    rect: Rect::from_xywh(i as f32 * 10.0, 0.0, 5.0, 5.0),
+                },
+                Style::default(),
+            ));
+        }
+        let g = crate::ops::group(&mut d, &[ids[0], ids[2]]).unwrap();
+        let svg = to_svg(&d);
+        let attr = format!("data-group=\"{g}\"");
+        assert_eq!(svg.matches(&attr).count(), 2);
+        let line = |id: u64| {
+            svg.lines()
+                .find(|l| l.contains(&format!("id=\"shape-{id}\"")))
+                .unwrap()
+        };
+        assert!(line(ids[0]).contains(&attr) && line(ids[2]).contains(&attr));
+        assert!(!line(ids[1]).contains("data-group"));
+        assert!(!svg.contains("<g"), "sin <g>: el orden z se conserva");
     }
 }

@@ -118,7 +118,8 @@ fn layers(app: &mut TrazoApp, ui: &mut egui::Ui) {
                         continue;
                     };
                     let (id, name, visible, locked) = (s.id, s.name.clone(), s.visible, s.locked);
-                    layer_row(app, ui, id, &name, visible, locked);
+                    let group = s.group;
+                    layer_row(app, ui, (id, group), &name, visible, locked);
                 }
             });
     });
@@ -129,7 +130,7 @@ const LAYER_ROW_H: f32 = 24.0;
 fn layer_row(
     app: &mut TrazoApp,
     ui: &mut egui::Ui,
-    id: u64,
+    (id, group): (u64, Option<u64>),
     name: &str,
     visible: bool,
     locked: bool,
@@ -150,6 +151,13 @@ fn layer_row(
         );
     } else if resp.hovered() {
         painter.rect_filled(rect, theme::RADIUS, theme::WIDGET_BG);
+    }
+
+    // Pertenencia a un grupo: barra fina de acento en el borde izquierdo (las filas
+    // contiguas del mismo grupo forman una línea continua).
+    if group.is_some() {
+        let bar = egui::Rect::from_min_size(rect.min, egui::vec2(3.0, row_h));
+        painter.rect_filled(bar, 0, theme::ACCENT);
     }
 
     let renaming = app
@@ -251,7 +259,12 @@ fn layer_row(
             app.select_only(id);
         }
     }
-    resp.on_hover_text("Clic: seleccionar · Mayús+clic: añadir · Doble clic: renombrar");
+    let tip = "Clic: seleccionar · Mayús+clic: añadir · Doble clic: renombrar";
+    if group.is_some() {
+        resp.on_hover_text(format!("{tip}\nForma de un grupo"));
+    } else {
+        resp.on_hover_text(tip);
+    }
 }
 
 // ------------------------------------------------------------- Propiedades

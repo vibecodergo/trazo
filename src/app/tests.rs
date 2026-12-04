@@ -859,3 +859,126 @@ fn close_with_changes_asks_confirmation() {
     h.frames(1);
     assert!(!has(&h, &Cmd::CancelClose));
 }
+
+fn group_of(h: &Harness, id: u64) -> Option<u64> {
+    h.app.doc.get(id).unwrap().group
+}
+
+#[test]
+fn ctrl_g_groups_and_undo_redo_is_one_entry() {
+    let (d, [a, b, c]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a, b];
+    h.key(egui::Key::G, Modifiers::COMMAND);
+    let g = group_of(&h, a).expect("Ctrl+G agrupa");
+    assert_eq!(group_of(&h, b), Some(g));
+    assert_eq!(group_of(&h, c), None);
+    assert_eq!(h.app.history.undo.len(), 1);
+    assert_eq!(h.app.status.text, "Agrupadas 2 formas");
+    // Ya agrupadas del todo: Ctrl+G no vuelve a hacer nada.
+    h.key(egui::Key::G, Modifiers::COMMAND);
+    assert_eq!(h.app.history.undo.len(), 1);
+    // Una sola entrada para deshacer y rehacer.
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!((group_of(&h, a), group_of(&h, b)), (None, None));
+    h.key(egui::Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(group_of(&h, a), Some(g));
+    // Ctrl+Shift+G desagrupa, también en una sola entrada.
+    h.key(egui::Key::G, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!((group_of(&h, a), group_of(&h, b)), (None, None));
+    assert_eq!(h.app.history.undo.len(), 2);
+    assert_eq!(h.app.status.text, "Grupo deshecho");
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(group_of(&h, a), Some(g));
+}
+
+#[test]
+fn group_needs_two_shapes_in_ui() {
+    let (d, [a, ..]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a];
+    assert!(!h.app.can_group() && !h.app.can_ungroup());
+    h.key(egui::Key::G, Modifiers::COMMAND);
+    assert_eq!(group_of(&h, a), None);
+    assert!(h.app.history.undo.is_empty());
+}
+
+#[test]
+fn click_on_member_selects_whole_group_and_drag_moves_it() {
+    let (d, [a, b, c]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a, b];
+    h.key(egui::Key::G, Modifiers::COMMAND);
+    h.key(egui::Key::Escape, Modifiers::NONE);
+    assert!(h.app.selection.is_empty());
+    // Clic en el rectángulo `a`: se selecciona el grupo entero.
+    h.click_world(Vec2::new(35.0, 35.0));
+    let mut sel = h.app.selection.clone();
+    sel.sort();
+    assert_eq!(sel, vec![a, b]);
+    // Clic en una forma suelta: solo ella.
+    h.click_world(Vec2::new(50.0, 200.0));
+    assert_eq!(h.app.selection, vec![c]);
+    // Arrastre de un miembro sin selección previa: mueve el grupo en una entrada.
+    h.key(egui::Key::Escape, Modifiers::NONE);
+    let before = h.app.history.undo.len();
+    h.drag_world(Vec2::new(35.0, 35.0), Vec2::new(65.0, 55.0));
+    assert_eq!(h.app.history.undo.len(), before + 1);
+    let tol = 1.5 / h.app.camera.zoom;
+    let (ba, bb) = (
+        h.app.doc.get(a).unwrap().bounds(),
+        h.app.doc.get(b).unwrap().bounds(),
+    );
+    assert!(
+        close(ba.min.x, 40.0, tol) && close(ba.min.y, 30.0, tol),
+        "{ba:?}"
+    );
+    assert!(
+        close(bb.min.x, 130.0, tol) && close(bb.min.y, 30.0, tol),
+        "{bb:?}"
+    );
+    assert_eq!(
+        h.app.doc.get(c).unwrap().bounds().min,
+        Vec2::new(0.0, 200.0),
+        "la forma suelta no se mueve"
+    );
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(
+        h.app.doc.get(b).unwrap().bounds().min,
+        Vec2::new(100.0, 10.0)
+    );
+}
+
+#[test]
+fn marquee_selects_whole_group_and_layers_pick_single_member() {
+    let (d, [a, b, c]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a, b];
+    h.key(egui::Key::G, Modifiers::COMMAND);
+    h.key(egui::Key::Escape, Modifiers::NONE);
+    // Marquesina que solo toca a `a`: entra el grupo completo, no `c`.
+    h.drag_world(Vec2::new(-5.0, 0.0), Vec2::new(30.0, 30.0));
+    let mut sel = h.app.selection.clone();
+    sel.sort();
+    assert_eq!(sel, vec![a, b]);
+    assert!(!h.app.selection.contains(&c));
+    // Desde Capas se puede elegir un miembro suelto.
+    let row = h.app.layers.rect_of(&format!("row:{b}")).unwrap();
+    h.button(row.center(), true);
+    h.button(row.center(), false);
+    h.frames(1);
+    assert_eq!(h.app.selection, vec![b]);
+    assert_eq!(group_of(&h, b), group_of(&h, a));
+}
+
+#[test]
+fn edit_menu_group_entries_follow_selection() {
+    let (d, [a, b, _]) = three_shapes();
+    let mut h = Harness::new(d);
+    h.app.selection = vec![a, b];
+    assert!(h.app.can_group() && !h.app.can_ungroup());
+    h.app.run_action(Action::Group);
+    assert!(!h.app.can_group() && h.app.can_ungroup());
+    h.app.run_action(Action::Ungroup);
+    assert!(h.app.can_group() && !h.app.can_ungroup());
+}

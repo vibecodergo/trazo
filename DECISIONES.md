@@ -162,3 +162,41 @@ Diseño completo en `docs/tanda2/diseno.md`.
 ### Hipótesis
 - Bajo Xvfb, con la feature `portapapeles-sistema`, el SVG copiado se puede leer
   con `xclip -o -selection clipboard`. No se comprueba en las pruebas automáticas.
+
+## D14. Grupos (tanda 2, punto A)
+
+Diseño en `docs/tanda2/diseno.md` (sección A). Decisiones concretas:
+
+1. **Modelo plano**: `Shape.group: Option<u64>` (`serde(default, skip_serializing_if)`);
+   las formas con el mismo valor forman un grupo, sin anidar. El id sale de
+   `Document::alloc_id`, así que comparte contador con las formas y `next_id` siempre
+   queda por encima.
+2. **`SCHEMA_VERSION = 2`** con `io::migrate` explícito desde 1 (borra cualquier
+   `group` que traiga un archivo v1). Fixture `tests/fixtures/ejemplo-v1.trazo.json`
+   y pruebas en `tests/serialization.rs`. Se sube porque una versión antigua leería
+   un v2 y perdería los grupos sin avisar.
+3. **Validación** (`validate_and_repair`): id de grupo 0 o mayor que `MAX_ID` es
+   error; `next_id` se repara por encima de los ids de grupo; los grupos de una sola
+   forma se disuelven al cargar (`ops::normalize_groups`).
+4. **`ops`**: `group` (≥ 2 formas existentes, si no devuelve `None` y no consume id;
+   los grupos que ya tuvieran miembros entre las indicadas se **funden** enteros en
+   el nuevo), `ungroup` (suelta todos los miembros de cada grupo tocado),
+   `expand_to_groups` (en orden del documento, sin filtrar bloqueo/visibilidad),
+   `normalize_groups`. `delete` normaliza. `duplicate` da a las copias de un mismo
+   grupo un grupo nuevo; si solo se copia un miembro, la copia queda suelta.
+5. **Mover un grupo con miembros bloqueados** respeta la invariante 5: `translate`
+   sigue ignorando las bloqueadas, que se quedan donde están y siguen en el grupo.
+6. **Orden z**: agrupar no lo cambia (los miembros pueden no ser contiguos). SVG:
+   `data-group="<id>"` en cada miembro, sin `<g>`.
+7. **Interfaz**: `Action::Group`/`Ungroup`; Ctrl+G y Ctrl+Mayús+G (la segunda se
+   consume primero); entradas en Editar deshabilitadas si no aplican (`can_group`:
+   ≥ 2 formas y no todas del mismo grupo; `can_ungroup`: alguna en un grupo). Tras
+   agrupar/desagrupar la selección pasa a ser todos los miembros afectados. Cada
+   acción es una entrada de historial.
+8. **Selección en el lienzo**: clic, arrastre sin selección previa, Mayús+clic
+   (alterna el grupo entero) y marquesina amplían a los miembros visibles y
+   desbloqueados del grupo; el resaltado al pasar el ratón también. **Capas** sigue
+   seleccionando una sola fila y marca la pertenencia con una barra de `ACCENT` de
+   3 px en el borde izquierdo de la fila (más una línea en el tooltip).
+9. Captura nueva `13-grupo-seleccionado.png`; `12-menu-editar.png` se regeneró
+   porque el menú tiene dos entradas más.

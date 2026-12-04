@@ -7,7 +7,7 @@ use std::fmt;
 use std::path::Path;
 
 /// Versión del esquema que escribe y entiende esta versión de Trazo.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 pub const APP_NAME: &str = "trazo";
 /// Mayor id de forma admitido al cargar (2^53: entero exacto también en f64/JS).
 pub const MAX_ID: u64 = 1 << 53;
@@ -97,13 +97,28 @@ pub fn from_json(s: &str) -> Result<Document, IoError> {
     }
     let file: FileFormat =
         serde_json::from_value(value).map_err(|e| IoError::InvalidDocument(e.to_string()))?;
-    let mut doc = file.document;
+    let mut doc = migrate(file.document, version as u32);
     validate_and_repair(&mut doc)?;
     Ok(doc)
 }
 
+/// Lleva un documento de la versión `from` del esquema a la actual. Cada paso
+/// convierte de `n` a `n + 1`.
+fn migrate(mut doc: Document, from: u32) -> Document {
+    // 1 -> 2: se añadieron los grupos (`Shape.group`). Un archivo v1 no los tiene:
+    // se descarta cualquier `group` que traiga por error.
+    if from < 2 {
+        for s in &mut doc.shapes {
+            s.group = None;
+        }
+    }
+    doc
+}
+
 /// Comprueba invariantes del documento y repara `next_id` para que sea mayor que
-/// todos los ids; normaliza rectángulos invertidos. Errores: ids duplicados o 0,
+/// todos los ids (de formas y de grupos); normaliza rectángulos invertidos y
+/// disuelve los grupos de una sola forma. Errores: ids duplicados o 0, id de grupo
+/// 0 o mayor que `MAX_ID`,
 /// grosor de trazo no finito o negativo, coordenadas no finitas, tamaño de mesa
 /// no positivo.
 pub fn validate_and_repair(doc: &mut Document) -> Result<(), IoError> {
@@ -130,6 +145,15 @@ pub fn validate_and_repair(doc: &mut Document) -> Result<(), IoError> {
             return bad(format!("id de forma duplicado: {}", s.id));
         }
         max_id = max_id.max(s.id);
+        if let Some(g) = s.group {
+            if g == 0 || g > MAX_ID {
+                return bad(format!(
+                    "id de grupo inválido ({g}) en la forma {} (debe estar entre 1 y {MAX_ID})",
+                    s.id
+                ));
+            }
+            max_id = max_id.max(g);
+        }
         let w = s.style.stroke_width;
         if !w.is_finite() || w < 0.0 {
             return bad(format!(
@@ -147,6 +171,7 @@ pub fn validate_and_repair(doc: &mut Document) -> Result<(), IoError> {
             *rect = rect.normalized();
         }
     }
+    crate::ops::normalize_groups(doc);
     if doc.next_id > MAX_ID + 1 {
         return bad(format!(
             "next_id demasiado grande: {} (máximo {})",
@@ -235,7 +260,7 @@ mod tests {
     fn roundtrip() {
         let d = sample();
         let json = to_json(&d);
-        assert!(json.contains("\"schema_version\": 1"));
+        assert!(json.contains("\"schema_version\": 2"));
         assert!(json.contains("\"app\": \"trazo\""));
         assert_eq!(from_json(&json).unwrap(), d);
     }
@@ -279,11 +304,11 @@ mod tests {
         assert_eq!(
             e,
             IoError::UnsupportedVersion {
-                found: 2,
-                supported: 1
+                found: 3,
+                supported: 2
             }
         );
-        assert!(e.to_string().contains("schema_version 2"));
+        assert!(e.to_string().contains("schema_version 3"));
     }
 
     #[test]

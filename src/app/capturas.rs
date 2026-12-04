@@ -519,6 +519,24 @@ fn script() -> VecDeque<Step> {
     q.push(act0(|app| app.dialog = None));
     q.push(Step::Frames(3));
 
+    // 13 Grupo: Casa y Tejado agrupados, y un clic en el lienzo selecciona ambos.
+    q.push(act(|app| {
+        load(app, document(), true);
+        let casa = shape_id(app, "Casa");
+        let tejado = shape_id(app, "Tejado");
+        app.selection = vec![casa, tejado];
+        app.run_action(Action::Group);
+        app.run_action(Action::Escape);
+        vec![Step::Wait(0.4)]
+    }));
+    q.push(act(|app| {
+        let casa = shape_id(app, "Casa");
+        let c = app.doc.get(casa).map(|s| s.bounds().center()).unwrap();
+        let mut v = click(world_pos(app, (c.x, c.y)));
+        v.extend(shot("13-grupo-seleccionado.png"));
+        v
+    }));
+
     // 11 y 12 Menús (clic real en la barra superior).
     q.push(act(|_| {
         let mut v = click(Pos2::new(30.0, 14.0));

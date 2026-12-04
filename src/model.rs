@@ -238,6 +238,10 @@ pub struct Shape {
     pub visible: bool,
     #[serde(default)]
     pub locked: bool,
+    /// Grupo al que pertenece (modelo plano, un nivel): las formas con el mismo
+    /// valor forman un grupo. El id sale de `Document::alloc_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<u64>,
 }
 
 impl Shape {
@@ -297,6 +301,7 @@ impl Document {
             style,
             visible: true,
             locked: false,
+            group: None,
         });
         id
     }

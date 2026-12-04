@@ -8,6 +8,7 @@
 use crate::geom::{Rect, Vec2};
 use crate::hit::Handle;
 use crate::model::Document;
+use std::collections::HashMap;
 
 fn contains(ids: &[u64], id: u64) -> bool {
     ids.contains(&id)
@@ -126,28 +127,117 @@ pub fn resize_with_handle(
     }
 }
 
-/// Elimina las formas indicadas.
+/// Elimina las formas indicadas y disuelve los grupos que se quedan con una sola
+/// forma.
 pub fn delete(doc: &mut Document, ids: &[u64]) {
     doc.shapes.retain(|s| !contains(ids, s.id));
+    normalize_groups(doc);
+}
+
+/// Disuelve (`group = None`) los grupos con menos de 2 miembros.
+pub fn normalize_groups(doc: &mut Document) {
+    let mut counts: HashMap<u64, usize> = HashMap::new();
+    for g in doc.shapes.iter().filter_map(|s| s.group) {
+        *counts.entry(g).or_insert(0) += 1;
+    }
+    for s in &mut doc.shapes {
+        if s.group
+            .is_some_and(|g| counts.get(&g).copied().unwrap_or(0) < 2)
+        {
+            s.group = None;
+        }
+    }
+}
+
+/// Agrupa las formas indicadas (que existan; hacen falta al menos 2) en un grupo
+/// nuevo y devuelve su id. Si alguna ya estaba en un grupo, ese grupo se funde en
+/// el nuevo (todos sus miembros pasan a él). No cambia el orden z ni mira
+/// bloqueo/visibilidad. Con menos de 2 formas no hace nada y devuelve `None`.
+pub fn group(doc: &mut Document, ids: &[u64]) -> Option<u64> {
+    let members: Vec<u64> = doc
+        .shapes
+        .iter()
+        .filter(|s| contains(ids, s.id))
+        .map(|s| s.id)
+        .collect();
+    if members.len() < 2 {
+        return None;
+    }
+    let old: Vec<u64> = doc
+        .shapes
+        .iter()
+        .filter(|s| contains(&members, s.id))
+        .filter_map(|s| s.group)
+        .collect();
+    let g = doc.alloc_id();
+    for s in &mut doc.shapes {
+        if contains(&members, s.id) || s.group.is_some_and(|og| old.contains(&og)) {
+            s.group = Some(g);
+        }
+    }
+    Some(g)
+}
+
+/// Deshace los grupos de las formas indicadas (todos los miembros de cada grupo
+/// tocado quedan sueltos). Devuelve `true` si algo cambió.
+pub fn ungroup(doc: &mut Document, ids: &[u64]) -> bool {
+    let gs: Vec<u64> = doc
+        .shapes
+        .iter()
+        .filter(|s| contains(ids, s.id))
+        .filter_map(|s| s.group)
+        .collect();
+    let mut changed = false;
+    for s in &mut doc.shapes {
+        if s.group.is_some_and(|g| gs.contains(&g)) {
+            s.group = None;
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Amplía `ids` con todos los miembros de los grupos a los que pertenece alguna
+/// de ellas. Devuelve ids existentes en orden del documento (fondo a frente);
+/// los inexistentes se ignoran. No filtra por bloqueo ni visibilidad.
+pub fn expand_to_groups(doc: &Document, ids: &[u64]) -> Vec<u64> {
+    let gs: Vec<u64> = doc
+        .shapes
+        .iter()
+        .filter(|s| contains(ids, s.id))
+        .filter_map(|s| s.group)
+        .collect();
+    doc.shapes
+        .iter()
+        .filter(|s| contains(ids, s.id) || s.group.is_some_and(|g| gs.contains(&g)))
+        .map(|s| s.id)
+        .collect()
 }
 
 /// Duplica las formas indicadas desplazadas `offset`; cada copia se inserta justo
-/// encima de su original con nombre "<nombre> copia". Devuelve los nuevos ids en
-/// orden del documento (fondo a frente).
+/// encima de su original con nombre "<nombre> copia". Las copias de formas de un
+/// mismo grupo forman un grupo nuevo (no se unen al original; si solo se copia un
+/// miembro, la copia queda suelta). Devuelve los nuevos ids en orden del documento
+/// (fondo a frente).
 pub fn duplicate(doc: &mut Document, ids: &[u64], offset: Vec2) -> Vec<u64> {
     let mut idx: Vec<usize> = (0..doc.shapes.len())
         .filter(|&i| contains(ids, doc.shapes[i].id))
         .collect();
     idx.reverse(); // de arriba abajo para que los índices pendientes sigan siendo válidos
     let mut new_ids = Vec::with_capacity(idx.len());
+    let mut remap: HashMap<u64, u64> = HashMap::new();
     for i in idx {
         let mut copy = doc.shapes[i].clone();
+        if let Some(g) = copy.group {
+            copy.group = Some(*remap.entry(g).or_insert_with(|| doc.alloc_id()));
+        }
         copy.id = doc.alloc_id();
         copy.name = format!("{} copia", copy.name);
         copy.kind.map_points(|p| p + offset);
         new_ids.push(copy.id);
         doc.shapes.insert(i + 1, copy);
     }
+    normalize_groups(doc);
     // Ids asignados de arriba abajo; devolver en orden del documento.
     doc.shapes
         .iter()
@@ -454,5 +544,113 @@ mod tests {
         );
         assert_eq!(selection_bounds(&d, &[]), None);
         assert_eq!(selection_bounds(&d, &[77]), None);
+    }
+
+    fn group_of(d: &Document, id: u64) -> Option<u64> {
+        d.get(id).unwrap().group
+    }
+
+    #[test]
+    fn group_and_ungroup() {
+        let (mut d, ids) = rect_doc(4);
+        let before = order(&d);
+        let g = group(&mut d, &[ids[0], ids[2]]).unwrap();
+        assert!(g >= 5, "el id de grupo sale de alloc_id");
+        assert_eq!(group_of(&d, ids[0]), Some(g));
+        assert_eq!(group_of(&d, ids[2]), Some(g));
+        assert_eq!(group_of(&d, ids[1]), None);
+        assert_eq!(order(&d), before, "agrupar no cambia el orden z");
+        // Desagrupar desde un solo miembro suelta a todos.
+        assert!(ungroup(&mut d, &[ids[2]]));
+        assert!(d.shapes.iter().all(|s| s.group.is_none()));
+        assert!(!ungroup(&mut d, &ids), "sin grupos no hay cambio");
+    }
+
+    #[test]
+    fn group_needs_two_shapes() {
+        let (mut d, ids) = rect_doc(3);
+        let snap = d.clone();
+        assert_eq!(group(&mut d, &[]), None);
+        assert_eq!(group(&mut d, &[ids[0]]), None);
+        assert_eq!(group(&mut d, &[ids[0], 999]), None);
+        assert_eq!(group(&mut d, &[ids[1], ids[1]]), None);
+        assert_eq!(d, snap, "no se consume ningún id ni se toca nada");
+    }
+
+    #[test]
+    fn group_merges_existing_groups() {
+        let (mut d, ids) = rect_doc(5);
+        let g1 = group(&mut d, &[ids[0], ids[1]]).unwrap();
+        let g2 = group(&mut d, &[ids[2], ids[3]]).unwrap();
+        // Agrupar un miembro de g1 con uno de g2 funde ambos grupos enteros.
+        let g3 = group(&mut d, &[ids[1], ids[2]]).unwrap();
+        assert!(g3 != g1 && g3 != g2);
+        for &i in &ids[..4] {
+            assert_eq!(group_of(&d, i), Some(g3));
+        }
+        assert_eq!(group_of(&d, ids[4]), None);
+    }
+
+    #[test]
+    fn expand_selects_whole_group() {
+        let (mut d, ids) = rect_doc(4);
+        let _ = group(&mut d, &[ids[0], ids[2]]);
+        assert_eq!(expand_to_groups(&d, &[ids[2]]), vec![ids[0], ids[2]]);
+        assert_eq!(expand_to_groups(&d, &[ids[1]]), vec![ids[1]]);
+        assert_eq!(
+            expand_to_groups(&d, &[ids[3], ids[0], 999]),
+            vec![ids[0], ids[2], ids[3]]
+        );
+        assert!(expand_to_groups(&d, &[]).is_empty());
+    }
+
+    #[test]
+    fn duplicate_remaps_groups() {
+        let (mut d, ids) = rect_doc(3);
+        let g = group(&mut d, &[ids[0], ids[1]]).unwrap();
+        let new = duplicate(&mut d, &[ids[0], ids[1]], Vec2::new(1.0, 1.0));
+        let (ga, gb) = (group_of(&d, new[0]), group_of(&d, new[1]));
+        assert!(ga.is_some() && ga == gb, "las copias forman un grupo");
+        assert_ne!(ga, Some(g), "y no se unen al original");
+        assert_eq!(group_of(&d, ids[0]), Some(g));
+        assert!(d.next_id > ga.unwrap());
+        // Copiar solo un miembro deja la copia suelta.
+        let one = duplicate(&mut d, &[ids[0]], Vec2::ZERO);
+        assert_eq!(group_of(&d, one[0]), None);
+        assert_eq!(group_of(&d, ids[0]), Some(g));
+    }
+
+    #[test]
+    fn delete_dissolves_group_of_one() {
+        let (mut d, ids) = rect_doc(4);
+        let _ = group(&mut d, &[ids[0], ids[1], ids[2]]);
+        delete(&mut d, &[ids[0]]);
+        assert!(group_of(&d, ids[1]).is_some() && group_of(&d, ids[2]).is_some());
+        delete(&mut d, &[ids[1]]);
+        assert_eq!(group_of(&d, ids[2]), None, "un grupo de 1 se disuelve");
+    }
+
+    #[test]
+    fn move_group_respects_locked_members() {
+        let (mut d, ids) = rect_doc(3);
+        d.get_mut(ids[1]).unwrap().locked = true;
+        let g = group(&mut d, &ids).unwrap();
+        let sel = expand_to_groups(&d, &[ids[0]]);
+        translate(&mut d, &sel, Vec2::new(3.0, 4.0));
+        assert_eq!(d.get(ids[0]).unwrap().bounds().min, Vec2::new(3.0, 4.0));
+        assert_eq!(d.get(ids[1]).unwrap().bounds().min, Vec2::new(10.0, 0.0));
+        assert_eq!(d.get(ids[2]).unwrap().bounds().min, Vec2::new(23.0, 4.0));
+        assert_eq!(group_of(&d, ids[1]), Some(g), "sigue en el grupo");
+    }
+
+    #[test]
+    fn normalize_dissolves_singletons() {
+        let (mut d, ids) = rect_doc(3);
+        d.get_mut(ids[0]).unwrap().group = Some(50);
+        d.get_mut(ids[1]).unwrap().group = Some(60);
+        d.get_mut(ids[2]).unwrap().group = Some(60);
+        normalize_groups(&mut d);
+        assert_eq!(group_of(&d, ids[0]), None);
+        assert_eq!(group_of(&d, ids[1]), Some(60));
     }
 }

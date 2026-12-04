@@ -193,6 +193,15 @@ fn editable_bounds(app: &TrazoApp) -> Option<Rect> {
     ops::selection_bounds(&app.doc, &editable_ids(app))
 }
 
+/// La forma y, si pertenece a un grupo, sus compañeros editables (visibles y no
+/// bloqueados), en orden del documento.
+fn with_group(doc: &crate::model::Document, ids: &[u64]) -> Vec<u64> {
+    ops::expand_to_groups(doc, ids)
+        .into_iter()
+        .filter(|id| doc.get(*id).is_some_and(|s| s.visible && !s.locked))
+        .collect()
+}
+
 fn screen_handle_hit(view: &View, bounds: &Rect, p: Pos2) -> Option<Handle> {
     let sb = view.rect_to_screen(bounds);
     let r = Rect::from_points(to_v(sb.min), to_v(sb.max));
@@ -478,13 +487,18 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
     {
         match hit::hit_test(&app.doc, view.to_world(p), tol) {
             Some(id) if shift => {
-                if let Some(i) = app.selection.iter().position(|s| *s == id) {
-                    app.selection.remove(i);
+                let members = with_group(&app.doc, &[id]);
+                if app.selection.contains(&id) {
+                    app.selection.retain(|s| !members.contains(s));
                 } else {
-                    app.selection.push(id);
+                    for m in members {
+                        if !app.selection.contains(&m) {
+                            app.selection.push(m);
+                        }
+                    }
                 }
             }
-            Some(id) => app.select_only(id),
+            Some(id) => app.selection = with_group(&app.doc, &[id]),
             None if !shift => app.selection.clear(),
             None => {}
         }
@@ -511,10 +525,15 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
         match hit::hit_test(&app.doc, wo, tol) {
             Some(id) => {
                 if !app.selection.contains(&id) {
+                    let members = with_group(&app.doc, &[id]);
                     if shift {
-                        app.selection.push(id);
+                        for m in members {
+                            if !app.selection.contains(&m) {
+                                app.selection.push(m);
+                            }
+                        }
                     } else {
-                        app.select_only(id);
+                        app.selection = members;
                     }
                 }
                 app.canvas.gesture = Gesture::Move { last: wo };
@@ -574,7 +593,8 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
         Gesture::Marquee { start, base, .. } => {
             let r = Rect::from_points(view.to_world(start), wp);
             let mut sel = base.clone();
-            for id in hit::marquee_select(&app.doc, r) {
+            let hits = hit::marquee_select(&app.doc, r);
+            for id in with_group(&app.doc, &hits) {
                 if !sel.contains(&id) {
                     sel.push(id);
                 }
@@ -741,14 +761,17 @@ fn paint_overlays(app: &TrazoApp, painter: &egui::Painter, view: &View, hover: O
         && painter.clip_rect().contains(h)
         && let Some(id) = hit::hit_test(&app.doc, view.to_world(h), HIT_TOL_PX / view.cam.zoom)
         && !app.selection.contains(&id)
-        && let Some(s) = app.doc.get(id)
     {
-        painter.rect_stroke(
-            view.rect_to_screen(&s.bounds()),
-            0,
-            faint,
-            StrokeKind::Middle,
-        );
+        for m in with_group(&app.doc, &[id]) {
+            if let Some(m) = app.doc.get(m) {
+                painter.rect_stroke(
+                    view.rect_to_screen(&m.bounds()),
+                    0,
+                    faint,
+                    StrokeKind::Middle,
+                );
+            }
+        }
     }
 
     // Selección.
