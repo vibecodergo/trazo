@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "app": "trazo",
+  "document": {
+    "shapes": [
+      {
+        "id": 1,
+        "name": "Rectángulo 1",
+        "kind": {
+          "type": "Rect",
+          "rect": {
+            "min": {
+              "x": 70.0,
+              "y": 70.0
+            },
+            "max": {
+              "x": 370.0,
+              "y": 260.0
+            }
+          }
+        },
+        "style": {
+          "fill": "#2f4858",
+          "stroke": null,
+          "stroke_width": 0.0
+        },
+        "visible": true,
+        "locked": false
+      },
+      {
+        "id": 2,
+        "name": "Elipse 2",
+        "kind": {
+          "type": "Ellipse",
+          "rect": {
+            "min": {
+              "x": 440.0,
+              "y": 60.0
+            },
+            "max": {
+              "x": 680.0,
+              "y": 300.0
+            }
+          }
+        },
+        "style": {
+          "fill": "#8fb573",
+          "stroke": "#1b1d1c",
+          "stroke_width": 3.0
+        },
+        "visible": true,
+        "locked": false
+      },
+      {
+        "id": 3,
+        "name": "Línea 3",
+        "kind": {
+          "type": "Line",
+          "a": {
+            "x": 70.0,
+            "y": 340.0
+          },
+          "b": {
+            "x": 730.0,
+            "y": 340.0
+          }
+        },
+        "style": {
+          "fill": null,
+          "stroke": "#2f4858",
+          "stroke_width": 4.0
+        },
+        "visible": true,
+        "locked": false
+      },
+      {
+        "id": 4,
+        "name": "Ruta 4",
+        "kind": {
+          "type": "Path",
+          "nodes": [
+            {
+              "p": {
+                "x": 110.0,
+                "y": 500.0
+              },
+              "c_in": {
+                "x": 90.0,
+                "y": 560.0
+              },
+              "c_out": {
+                "x": 130.0,
+                "y": 440.0
+              }
+            },
+            {
+              "p": {
+                "x": 330.0,
+                "y": 410.0
+              },
+              "c_in": {
+                "x": 240.0,
+                "y": 400.0
+              },
+              "c_out": {
+                "x": 420.0,
+                "y": 420.0
+              }
+            },
+            {
+              "p": {
+                "x": 560.0,
+                "y": 470.0
+              },
+              "c_in": {
+                "x": 480.0,
+                "y": 400.0
+              },
+              "c_out": {
+                "x": 640.0,
+                "y": 540.0
+              }
+            },
+            {
+              "p": {
+                "x": 700.0,
+                "y": 420.0
+              },
+              "c_in": null,
+              "c_out": null
+            },
+            {
+              "p": {
+                "x": 620.0,
+                "y": 560.0
+              },
+              "c_in": {
+                "x": 700.0,
+                "y": 560.0
+              },
+              "c_out": {
+                "x": 500.0,
+                "y": 560.0
+              }
+            },
+            {
+              "p": {
+                "x": 300.0,
+                "y": 540.0
+              },
+              "c_in": {
+                "x": 400.0,
+                "y": 580.0
+              },
+              "c_out": {
+                "x": 200.0,
+                "y": 500.0
+              }
+            }
+          ],
+          "closed": true
+        },
+        "style": {
+          "fill": "#e07a5fe6",
+          "stroke": "#2f4858",
+          "stroke_width": 2.0
+        },
+        "visible": true,
+        "locked": false
+      }
+    ],
+    "next_id": 5,
+    "width": 800.0,
+    "height": 600.0,
+    "background": "#f4f1ea"
+  }
+}
