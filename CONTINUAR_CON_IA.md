@@ -50,8 +50,7 @@ Estado: las fases 0 a 8 del `PLAN.md` están hechas, con revisión del superviso
 
 Lo que NO hace (ver «No implementado» en el README): editar nodos de una ruta ya
 creada, portapapeles del sistema (hay uno interno, D15; Ctrl+D también duplica), texto, degradados,
-opacidad por forma, efectos, discontinuos y extremos de trazo, guías, reglas, ajuste a guías,
-booleanas, importar SVG, selector de archivos nativo (hay un
+opacidad por forma, efectos, discontinuos y extremos de trazo, booleanas, importar SVG, selector de archivos nativo (hay un
 diálogo propio con campo de ruta, D5), varios documentos, archivos recientes,
 autoguardado, preferencias y tema claro. Fuera de alcance: colaboración, componentes,
 auto-layout, plugins, texto avanzado y nube.
@@ -282,10 +281,11 @@ cambio de modelo o esquema, y pruebas.
    `portapapeles-sistema` (`eframe/clipboard`).
 5. **Alinear y distribuir** (hecho, D16): `ops::{align, distribute}` con unidades (grupo =
    una unidad), `Action::Align(ops::Align)`/`Action::Distribute(ops::Axis)` y menú
-   «Objeto». Siguientes en la hoja de ruta: guías (la rejilla y el ajuste a la rejilla
-   están hechos, D21).
-6. **Rejilla y ajuste (snap)** (hecho, D21; falta el ajuste a guías, el tamaño editable y
-   persistir las preferencias). `GridSettings` en `app/mod.rs` (`TrazoApp.grid`),
+   «Objeto». La rejilla, el ajuste, las reglas y las guías están hechos (D21-D23).
+6. **Rejilla, ajuste, reglas y guías** (hecho, D21-D23; faltan el tamaño de rejilla
+   editable, persistir las preferencias, guías numéricas y ajuste a bordes de otras
+   formas). `Document.guides` (esquema 3), `TrazoApp::edit_guides` y `raster_gen`,
+   `Gesture::Guide`, `paint_rulers`/`paint_guides` y `geom::SnapTargets` en `canvas.rs`. `GridSettings` en `app/mod.rs` (`TrazoApp.grid`),
    `geom::{snap_value, snap_axis, snap_rect_move, snap_point}`, `paint_grid` y el tipo
    `Snap` en `canvas.rs`, menú Ver. Plan original:
    - Archivos: `src/app/mod.rs` (estado `grid_size`, `snap`), `src/app/canvas.rs`

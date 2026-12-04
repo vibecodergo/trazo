@@ -9,6 +9,6 @@
 | 3. Búsqueda de capas | hecho, pendiente de revisión | fbf9cee |
 | 4. Rotación | hecho, pendiente de revisión | a59ea03 |
 | 5. Rejilla y ajuste | hecho, pendiente de revisión | 25db5cc |
-| 6. Reglas y guías | pendiente | |
+| 6. Reglas y guías | hecho, pendiente de revisión | COMMIT6 |
 | Revisión Evaluador | pendiente | |
 | Revisión Supervisor | pendiente | |

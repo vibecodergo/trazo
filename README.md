@@ -169,6 +169,7 @@ seleccionada.
 | Ctrl+D | Duplicar (desplazado 10, 10) |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copiar / Cortar / Pegar formas (ver «Portapapeles») |
 | Ctrl+Mayús+V | Pegar en el mismo sitio |
+| Ctrl+K / Ctrl+Mayús+K | Mostrar reglas / Ajustar a las guías (menú Ver) |
 | Ctrl+J / Ctrl+Mayús+J | Mostrar rejilla / Ajustar a la rejilla (menú Ver) |
 | Ctrl+R / Ctrl+Mayús+R | Girar 90° a la derecha / a la izquierda |
 | Mayús+H / Mayús+V | Voltear en horizontal / en vertical (la V sin Mayús sigue siendo Seleccionar) |
@@ -250,6 +251,24 @@ cambiar el tamaño de la rejilla ni guías.
 
 ![Menú Ver con rejilla y ajuste](docs/capturas/19-menu-ver-rejilla.png)
 
+### Reglas y guías
+
+«Mostrar reglas» (Ver, Ctrl+K) superpone una regla de 18 píxeles arriba y otra a la
+izquierda del lienzo, con marcas en unidades de mundo cuyo paso se adapta al zoom (las
+reglas tapan esa franja del lienzo; al ocultarlas no queda ningún hueco). Arrastrar
+desde la regla de arriba crea una **guía horizontal**; desde la de la izquierda, una
+**guía vertical** (con cualquier herramienta; mientras se arrastra se ve su valor, y
+con el ajuste a la rejilla activado cae en un múltiplo). Con la herramienta
+**Seleccionar** se puede agarrar una guía (a 4 píxeles) y moverla; soltarla sobre la
+regla de su borde, o fuera del lienzo, la borra. Con otras herramientas las guías no se
+mueven (así no estorban al dibujar). Cada creación, movimiento o borrado es una entrada
+del historial y se guarda en el archivo (esquema 3). Las guías solo se ven en pantalla
+(siguen visibles con las reglas ocultas): no aparecen en el PNG ni en el SVG. Con
+«Ajustar a las guías» (Ctrl+Mayús+K) crear, mover y escalar imanta a las guías, igual
+que a la rejilla (gana la corrección menor y Alt suspende el ajuste).
+
+![Reglas y guías](docs/capturas/20-reglas-y-guias.png)
+
 ### Girar
 
 Con una selección, un **tirador circular** aparece encima del borde superior de su
@@ -322,7 +341,6 @@ Estas funciones no existen en esta versión:
 - **Degradados, patrones, opacidad por forma y efectos** (sombras, desenfoque). El
   relleno y el trazo son colores sólidos; el canal alfa del color sí se respeta.
 - **Opciones de trazo**: discontinuo, extremos, uniones y alineación del trazo.
-- **Guías y reglas, y el ajuste a guías**.
 - **Operaciones booleanas** entre formas.
 - **Importar SVG** u otros formatos; solo se abre `.trazo.json`.
 - **Selector de archivos nativo**: abrir, guardar y exportar usan un diálogo propio

@@ -416,6 +416,55 @@ pub fn snap_point(p: Vec2, step: f32, tol: f32) -> Vec2 {
     )
 }
 
+/// Destinos del ajuste: rejilla (si hay paso) y líneas de guía por eje.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SnapTargets {
+    /// Paso de la rejilla, si el ajuste a la rejilla está activo.
+    pub step: Option<f32>,
+    /// Posiciones x de las guías verticales.
+    pub vlines: Vec<f32>,
+    /// Posiciones y de las guías horizontales.
+    pub hlines: Vec<f32>,
+}
+
+/// Como `snap_axis`, pero con la rejilla opcional y además líneas sueltas (guías).
+/// Gana la menor corrección; en empate, la primera encontrada (las guías antes que
+/// la rejilla).
+pub fn snap_axis_all(candidates: &[f32], step: Option<f32>, lines: &[f32], tol: f32) -> f32 {
+    let mut best: Option<f32> = None;
+    let mut consider = |d: f32| {
+        if d.is_finite() && d.abs() <= tol && best.is_none_or(|b| d.abs() < b.abs()) {
+            best = Some(d);
+        }
+    };
+    for &c in candidates {
+        for &l in lines {
+            consider(l - c);
+        }
+        if let Some(step) = step {
+            consider(snap_value(c, step) - c);
+        }
+    }
+    best.unwrap_or(0.0)
+}
+
+/// Corrección de un rectángulo desplazado hacia los destinos (ver `snap_rect_move`).
+pub fn snap_rect_to(r: &Rect, t: &SnapTargets, tol: f32) -> Vec2 {
+    let c = r.center();
+    Vec2::new(
+        snap_axis_all(&[r.min.x, c.x, r.max.x], t.step, &t.vlines, tol),
+        snap_axis_all(&[r.min.y, c.y, r.max.y], t.step, &t.hlines, tol),
+    )
+}
+
+/// Punto ajustado a los destinos, eje por eje, dentro de `tol`.
+pub fn snap_point_to(p: Vec2, t: &SnapTargets, tol: f32) -> Vec2 {
+    Vec2::new(
+        p.x + snap_axis_all(&[p.x], t.step, &t.vlines, tol),
+        p.y + snap_axis_all(&[p.y], t.step, &t.hlines, tol),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -600,5 +649,42 @@ mod tests {
         assert_eq!(snap_rect_move(&r, 10.0, 2.0), Vec2::ZERO);
         // Desactivado con paso no válido.
         assert_eq!(snap_rect_move(&r, 0.0, 100.0), Vec2::ZERO);
+    }
+
+    #[test]
+    fn snap_to_guides_wins_over_grid_when_closer_and_respects_tolerance() {
+        let t = SnapTargets {
+            step: Some(10.0),
+            vlines: vec![103.0],
+            hlines: vec![],
+        };
+        // x = 101: la guía (103) está a 2, la rejilla (100) a 1: gana la rejilla.
+        assert_eq!(
+            snap_point_to(Vec2::new(101.0, 55.0), &t, 5.0),
+            Vec2::new(100.0, 60.0)
+        );
+        // x = 104: la guía a 1, la rejilla (100) a 4: gana la guía.
+        assert_eq!(
+            snap_point_to(Vec2::new(104.0, 51.0), &t, 5.0),
+            Vec2::new(103.0, 50.0)
+        );
+        // Sin rejilla solo cuentan las guías y la tolerancia.
+        let g = SnapTargets {
+            step: None,
+            vlines: vec![103.0],
+            hlines: vec![40.0],
+        };
+        assert_eq!(
+            snap_point_to(Vec2::new(106.0, 44.0), &g, 5.0),
+            Vec2::new(103.0, 40.0)
+        );
+        assert_eq!(
+            snap_point_to(Vec2::new(106.0, 44.0), &g, 2.0),
+            Vec2::new(106.0, 44.0)
+        );
+        // Un rectángulo ajusta el borde (o el centro) que quede más cerca de la guía.
+        let r = Rect::from_xywh(90.0, 0.0, 20.0, 10.0); // x: 90, 100, 110
+        assert_eq!(snap_rect_to(&r, &g, 5.0).x, 3.0);
+        assert_eq!(snap_rect_to(&r, &SnapTargets::default(), 5.0), Vec2::ZERO);
     }
 }

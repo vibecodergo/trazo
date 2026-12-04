@@ -654,6 +654,33 @@ fn script() -> VecDeque<Step> {
         v.extend(shot("19-menu-ver-rejilla.png"));
         v
     }));
+
+    // 20 Reglas y guías: una guía horizontal ya puesta y otra vertical que se está
+    // arrastrando desde la regla de la izquierda (botón aún pulsado, se ve su valor).
+    q.push(act(|app| {
+        load(app, document(), true);
+        app.layers.filter.clear();
+        app.grid.visible = false;
+        app.grid.snap_grid = false;
+        app.grid.rulers = true;
+        app.doc.guides = vec![crate::model::Guide {
+            axis: crate::model::GuideAxis::Horizontal,
+            pos: 330.0,
+        }];
+        // Cierra el menú Ver (del paso anterior) con un clic en la barra de estado.
+        let mut v = click(Pos2::new(600.0, 786.0));
+        v.push(Step::Wait(0.4));
+        v
+    }));
+    q.push(act(|app| {
+        let o = app.canvas.origin;
+        let from = o + egui::vec2(9.0, 300.0);
+        let to = world_pos(app, (260.0, 300.0));
+        let mut v = drag_hold(from, to);
+        v.extend(shot("20-reglas-y-guias.png"));
+        v.extend(release(to));
+        v
+    }));
     q.into()
 }
 

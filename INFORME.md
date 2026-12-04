@@ -140,6 +140,10 @@ Comandos ejecutados tras cada punto (Linux, Xvfb); el detalle de cada decisión 
   grid_frame_time`, 1000 formas, frame con teselado, sin GPU): 0,146 ms sin rejilla y
   0,155 ms con ella; es decir, ~0,01 ms más, del orden de los 0,2 ms de zoom/paneo de la
   tabla de rendimiento. No incluye el rasterizado de egui en pantalla.
+- **Punto 6, reglas y guías (D22, D23)**: `cargo test` → 254 pasadas, 0 fallidas, 1 ignorada
+  (la medición); `cargo clippy --all-targets` → 0 avisos; `--capturas` → `CAPTURAS OK ...
+  20-reglas-y-guias.png` (se regeneraron `19-menu-ver-rejilla.png`, que ahora tiene las
+  entradas de reglas y guías, y la nueva 20). Esquema 3 con fixture v2 y migración.
 
 ## Qué no está implementado
 
@@ -148,7 +152,6 @@ Está listado en `README.md` → «No implementado». Lo principal:
 - Texto.
 - Degradados y efectos.
 - Opciones de trazo (discontinuo, extremos, uniones).
-- Guías y reglas, y el ajuste a guías.
 - Operaciones booleanas.
 - Importar SVG.
 - Selector de archivos nativo: se usa un diálogo propio con un campo de ruta.

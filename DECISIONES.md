@@ -458,3 +458,44 @@ quedar fuera de la rejilla.
 3. `validate_and_repair` descarta las guías no finitas sin error (no son datos de dibujo).
 4. Las guías no entran en el SVG ni en el PNG: ambos exportadores solo recorren las
    formas (prueba en la parte de interfaz).
+
+## D23. Reglas, guías y ajuste a guías (tanda 3, punto 6, parte 2)
+
+**Verificado** (pruebas en `src/app/tests.rs` y `src/geom.rs`)
+1. **Reglas superpuestas, no reservadas**: se dibujan con el `Painter` en las franjas de
+   18 px superior e izquierda del lienzo, sin cambiar el rectángulo ni la conversión
+   pantalla↔mundo (las pruebas existentes de clic y arrastre no cambian). Por eso ocultarlas
+   no deja huecos. Tapan esa franja y los gestos que empiezan sobre ellas no llegan a las
+   herramientas (un clic en la regla no deselecciona). Marcas cada 1, 2 o 5 × 10ⁿ con al
+   menos 60 px entre las principales (`ruler_step`) y menores cada quinto. Empiezan
+   ocultas (preferencia `GridSettings.rulers`, como el resto, no persistida).
+2. **Crear**: arrastrar desde la regla de arriba da una guía `Horizontal` y desde la de
+   la izquierda una `Vertical`, con cualquier herramienta; la esquina no hace nada.
+   **Mover**: solo con la herramienta Seleccionar, a 4 px de la guía y sin quitarle el
+   turno a los tiradores de la selección; con otras herramientas las guías no se mueven
+   (decisión mía: no estorbar al dibujar). **Borrar**: soltarla sobre la franja de su
+   regla (aunque estén ocultas) o fuera del lienzo.
+3. Cada gesto parte de las guías originales y se reaplica (como Escalar y Girar) y es una
+   entrada de historial. Las ediciones van por `TrazoApp::edit_guides()`, que registra el
+   estado previo igual que `edit()` pero suma a `guide_gen`; la clave de render usa
+   `raster_gen() = doc_gen - guide_gen`, así que crear/mover guías **no re-rasteriza**
+   (prueba con `render_count`). Deshacer/rehacer sí re-rasteriza (innecesario pero
+   correcto).
+4. Las guías se pintan con el `Painter` (también con las reglas ocultas) y no se exportan
+   (PNG, SVG y SVG de selección idénticos con y sin guías: prueba).
+5. **Ajuste a guías**: `GridSettings.snap_guides` (Ctrl+Mayús+K en Ver). `geom::SnapTargets`
+   (paso opcional de rejilla + posiciones de guías por eje), `snap_axis_all`,
+   `snap_rect_to`, `snap_point_to`: gana la corrección menor dentro de 6 px de pantalla
+   (guías antes que rejilla en empates). Se aplica a crear, mover (bordes y centro), escalar
+   y nodos de ruta; Alt lo suspende. El arrastre de una guía se ajusta a la rejilla si
+   está activa, pero no a otras guías.
+6. Atajos: Ctrl+K mostrar reglas y Ctrl+Mayús+K ajustar a guías; K no se usaba; se
+   ignoran con un campo de texto o un diálogo.
+7. Capturas: `20-reglas-y-guias.png` (nueva) y `19-menu-ver-rejilla.png` (regenerada, con
+   las dos entradas nuevas). No se regeneró el resto: la barra y el lienzo no cambian
+   con las reglas ocultas.
+
+**Limitaciones**: las reglas no muestran la posición del cursor; no hay guías
+numéricas ni bloqueo de guías; el ajuste de mover solo considera guías y rejilla, no
+bordes de otras formas; con la selección bajo una regla visible sus tiradores quedan
+tapados.

@@ -1,9 +1,10 @@
 //! Lienzo: render del documento como textura, navegación y herramientas.
 
 use super::{Tool, TrazoApp, theme};
+use crate::geom::SnapTargets;
 use crate::geom::{Rect, Vec2};
 use crate::hit::{self, Handle};
-use crate::model::{PathNode, ShapeKind};
+use crate::model::{Guide, GuideAxis, PathNode, ShapeKind};
 use crate::view::Camera;
 use crate::{ops, render};
 use eframe::egui;
@@ -22,6 +23,11 @@ const CLOSE_PATH_PX: f32 = 7.0;
 const SNAP_TOL_PX: f32 = 6.0;
 /// Por debajo de esta separación en pantalla la rejilla no se dibuja.
 const GRID_MIN_PX: f32 = 6.0;
+/// Grosor de las reglas (arriba y a la izquierda), superpuestas al lienzo.
+const RULER_PX: f32 = 18.0;
+/// Distancia en píxeles a la que se agarra una guía.
+const GUIDE_HIT_PX: f32 = 4.0;
+const GUIDE_COLOR: Color32 = Color32::from_rgb(0x4d, 0xb6, 0xac);
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct RenderKey {
@@ -57,6 +63,13 @@ enum Gesture {
         start: Pos2,
         current: Pos2,
         base: Vec<u64>,
+    },
+    /// Crear (`index: None`) o mover (`Some`) una guía, partiendo de las guías
+    /// originales en cada frame; soltarla sobre la regla (o fuera del lienzo) la borra.
+    Guide {
+        axis: GuideAxis,
+        index: Option<usize>,
+        orig: Vec<Guide>,
     },
     /// Giro con el tirador circular: siempre se gira desde la copia inicial.
     Rotate {
@@ -291,23 +304,55 @@ pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
         .filter(|h| rect.contains(*h))
         .map(|h| view.to_world(h));
 
-    // Ajuste a la rejilla: (paso, tolerancia en mundo); Alt lo suspende durante el gesto.
-    let snap = (app.grid.snap_grid && !alt).then(|| (app.grid.size, SNAP_TOL_PX / view.cam.zoom));
+    // Ajuste a la rejilla y a las guías; Alt lo suspende durante el gesto.
+    let snap = snap_config(app, alt, view.cam.zoom);
 
     // --- Herramientas.
     if resp.drag_started_by(PointerButton::Primary) && space {
         app.canvas.gesture = Gesture::Pan;
     }
+    // Guías: arrastrar desde una regla crea una guía (con cualquier herramienta);
+    // arrastrar una guía existente la mueve (solo con la herramienta Seleccionar, y
+    // sin quitarle el turno a los tiradores de la selección).
+    if resp.drag_started_by(PointerButton::Primary)
+        && !space
+        && matches!(app.canvas.gesture, Gesture::None)
+        && let Some(o) = press_origin(&resp)
+    {
+        let start = ruler_axis(app, rect, o).or_else(|| {
+            let on_handle = editable_bounds(app).is_some_and(|b| {
+                rotate_handle_hit(&view, &b, o) || screen_handle_hit(&view, &b, o).is_some()
+            });
+            (app.tool == Tool::Select && !on_handle && !ruler_zone(app, rect, o))
+                .then(|| hit_guide(app, &view, o))
+                .flatten()
+                .map(|i| (app.doc.guides[i].axis, Some(i)))
+        });
+        if let Some((axis, index)) = start {
+            app.canvas.gesture = Gesture::Guide {
+                axis,
+                index,
+                orig: app.doc.guides.clone(),
+            };
+        }
+    }
+    let in_ruler = matches!(app.canvas.gesture, Gesture::None)
+        && resp
+            .interact_pointer_pos()
+            .or(hover)
+            .is_some_and(|p| ruler_zone(app, rect, p));
     if matches!(app.canvas.gesture, Gesture::Pan) {
         if resp.dragged_by(PointerButton::Primary) {
             let d = resp.drag_delta();
             app.camera.pan(Vec2::new(d.x, d.y));
         }
-    } else if !space {
+    } else if matches!(app.canvas.gesture, Gesture::Guide { .. }) {
+        update_guide(app, &resp, &view, rect, app.grid.snap_grid && !alt);
+    } else if !space && !in_ruler {
         match app.tool {
-            Tool::Select => select_tool(app, &resp, &view, shift, snap),
-            Tool::Rect | Tool::Ellipse | Tool::Line => create_tool(app, &resp, &view, shift, snap),
-            Tool::Pen => pen_tool(app, ui, &resp, &view, snap),
+            Tool::Select => select_tool(app, &resp, &view, shift, &snap),
+            Tool::Rect | Tool::Ellipse | Tool::Line => create_tool(app, &resp, &view, shift, &snap),
+            Tool::Pen => pen_tool(app, ui, &resp, &view, &snap),
         }
     }
     let any_down = ui.input(|i| i.pointer.any_down());
@@ -321,7 +366,7 @@ pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
     let w_px = (rect.width() * ppp).round().max(1.0) as u32;
     let h_px = (rect.height() * ppp).round().max(1.0) as u32;
     let key = RenderKey {
-        generation: app.doc_gen,
+        generation: app.raster_gen(),
         offset: (app.camera.offset.x, app.camera.offset.y),
         zoom: app.camera.zoom,
         size: (w_px, h_px),
@@ -401,7 +446,11 @@ pub fn show(app: &mut TrazoApp, ui: &mut egui::Ui) {
     if app.grid.visible {
         paint_grid(&painter, &view, &app.doc.artboard(), app.grid.size);
     }
+    paint_guides(&painter, &view, &app.doc.guides, rect);
     paint_overlays(app, &painter, &view, hover);
+    if app.grid.rulers {
+        paint_rulers(&painter, &view, rect);
+    }
 
     // --- Cursor.
     if resp.hovered() || resp.dragged() {
@@ -506,6 +555,12 @@ fn hover_cursor(app: &TrazoApp, view: &View, hover: Option<Pos2>) -> CursorIcon 
     {
         return CursorIcon::Grab;
     }
+    if let Some(i) = hit_guide(app, view, h) {
+        return match app.doc.guides[i].axis {
+            GuideAxis::Horizontal => CursorIcon::ResizeVertical,
+            GuideAxis::Vertical => CursorIcon::ResizeHorizontal,
+        };
+    }
     if let Some(b) = editable_bounds(app)
         && let Some(handle) = screen_handle_hit(view, &b, h)
     {
@@ -526,17 +581,36 @@ fn press_origin(ui_resp: &egui::Response) -> Option<Pos2> {
         .or(ui_resp.interact_pointer_pos())
 }
 
-/// Ajuste activo: (paso de rejilla, tolerancia en unidades de mundo).
-type Snap = Option<(f32, f32)>;
+/// Ajuste activo: destinos (rejilla y/o guías) y tolerancia en unidades de mundo.
+type Snap = Option<(SnapTargets, f32)>;
 
-fn snap_pt(snap: Snap, p: Vec2) -> Vec2 {
+fn snap_config(app: &TrazoApp, alt: bool, zoom: f32) -> Snap {
+    if alt || !(app.grid.snap_grid || app.grid.snap_guides) {
+        return None;
+    }
+    let mut t = SnapTargets {
+        step: app.grid.snap_grid.then_some(app.grid.size),
+        ..Default::default()
+    };
+    if app.grid.snap_guides {
+        for g in &app.doc.guides {
+            match g.axis {
+                GuideAxis::Vertical => t.vlines.push(g.pos),
+                GuideAxis::Horizontal => t.hlines.push(g.pos),
+            }
+        }
+    }
+    Some((t, SNAP_TOL_PX / zoom))
+}
+
+fn snap_pt(snap: &Snap, p: Vec2) -> Vec2 {
     match snap {
-        Some((step, tol)) => crate::geom::snap_point(p, step, tol),
+        Some((t, tol)) => crate::geom::snap_point_to(p, t, *tol),
         None => p,
     }
 }
 
-fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bool, snap: Snap) {
+fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bool, snap: &Snap) {
     let tol = HIT_TOL_PX / view.cam.zoom;
     if resp.clicked_by(PointerButton::Primary)
         && let Some(p) = resp.interact_pointer_pos()
@@ -650,8 +724,8 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
             applied,
         } => {
             let mut total = wp - start;
-            if let (Some((step, tol)), Some(b)) = (snap, orig_bounds) {
-                total += crate::geom::snap_rect_move(&b.translate(total), step, tol);
+            if let (Some((t, tol)), Some(b)) = (snap, orig_bounds) {
+                total += crate::geom::snap_rect_to(&b.translate(total), t, *tol);
             }
             if total != applied {
                 let ids: Vec<u64> = orig.iter().map(|(id, _)| *id).collect();
@@ -733,7 +807,7 @@ fn select_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bo
     };
 }
 
-fn create_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bool, snap: Snap) {
+fn create_tool(app: &mut TrazoApp, resp: &egui::Response, view: &View, shift: bool, snap: &Snap) {
     if resp.drag_started_by(PointerButton::Primary)
         && let Some(o) = press_origin(resp)
     {
@@ -786,7 +860,100 @@ fn finish_gesture(app: &mut TrazoApp, view: &View) {
 
 // ------------------------------------------------------------------ Ruta
 
-fn pen_tool(app: &mut TrazoApp, ui: &egui::Ui, resp: &egui::Response, view: &View, snap: Snap) {
+/// ¿Está `p` sobre una regla visible (incluida la esquina)?
+fn ruler_zone(app: &TrazoApp, rect: egui::Rect, p: Pos2) -> bool {
+    app.grid.rulers
+        && rect.contains(p)
+        && (p.y < rect.min.y + RULER_PX || p.x < rect.min.x + RULER_PX)
+}
+
+/// Eje de la guía que se crea al arrastrar desde la regla en `p` (la de arriba da
+/// una guía horizontal; la de la izquierda, una vertical; la esquina, ninguna).
+fn ruler_axis(app: &TrazoApp, rect: egui::Rect, p: Pos2) -> Option<(GuideAxis, Option<usize>)> {
+    if !ruler_zone(app, rect, p) {
+        return None;
+    }
+    let (top, left) = (p.y < rect.min.y + RULER_PX, p.x < rect.min.x + RULER_PX);
+    match (top, left) {
+        (true, false) => Some((GuideAxis::Horizontal, None)),
+        (false, true) => Some((GuideAxis::Vertical, None)),
+        _ => None,
+    }
+}
+
+/// Posición en pantalla (y para horizontales, x para verticales) de una guía.
+fn guide_screen(view: &View, g: &Guide) -> f32 {
+    match g.axis {
+        GuideAxis::Horizontal => view.to_screen(Vec2::new(0.0, g.pos)).y,
+        GuideAxis::Vertical => view.to_screen(Vec2::new(g.pos, 0.0)).x,
+    }
+}
+
+/// Índice de la guía más cercana a `p` (a `GUIDE_HIT_PX` o menos).
+fn hit_guide(app: &TrazoApp, view: &View, p: Pos2) -> Option<usize> {
+    app.doc
+        .guides
+        .iter()
+        .enumerate()
+        .map(|(i, g)| {
+            let c = match g.axis {
+                GuideAxis::Horizontal => p.y,
+                GuideAxis::Vertical => p.x,
+            };
+            (i, (guide_screen(view, g) - c).abs())
+        })
+        .filter(|(_, d)| *d <= GUIDE_HIT_PX)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(i, _)| i)
+}
+
+/// Un frame del gesto de guía: parte de las guías originales y aplica la posición
+/// actual; soltar sobre la regla correspondiente (o fuera del lienzo) la borra. Va
+/// por `edit_guides`, así que no re-rasteriza.
+fn update_guide(
+    app: &mut TrazoApp,
+    resp: &egui::Response,
+    view: &View,
+    rect: egui::Rect,
+    snap_grid: bool,
+) {
+    if !resp.dragged_by(PointerButton::Primary) {
+        return;
+    }
+    let Some(p) = resp.interact_pointer_pos() else {
+        return;
+    };
+    let Gesture::Guide { axis, index, orig } = app.canvas.gesture.clone() else {
+        return;
+    };
+    let delete = !rect.contains(p)
+        || match axis {
+            GuideAxis::Horizontal => p.y < rect.min.y + RULER_PX,
+            GuideAxis::Vertical => p.x < rect.min.x + RULER_PX,
+        };
+    let w = view.to_world(p);
+    let mut pos = match axis {
+        GuideAxis::Horizontal => w.y,
+        GuideAxis::Vertical => w.x,
+    };
+    if snap_grid {
+        pos = crate::geom::snap_value(pos, app.grid.size);
+    }
+    let mut guides = orig;
+    match (index, delete) {
+        (Some(i), true) => {
+            guides.remove(i);
+        }
+        (Some(i), false) => guides[i].pos = pos,
+        (None, false) => guides.push(Guide { axis, pos }),
+        (None, true) => {}
+    }
+    if guides != app.doc.guides {
+        *app.edit_guides() = guides;
+    }
+}
+
+fn pen_tool(app: &mut TrazoApp, ui: &egui::Ui, resp: &egui::Response, view: &View, snap: &Snap) {
     let (pressed, down, released, pos) = ui.input(|i| {
         (
             i.pointer.primary_pressed(),
@@ -904,6 +1071,95 @@ fn paint_grid(painter: &egui::Painter, view: &View, board: &Rect, step: f32) {
     painter.extend(shapes);
 }
 
+fn paint_guides(painter: &egui::Painter, view: &View, guides: &[Guide], rect: egui::Rect) {
+    let stroke = Stroke::new(1.0, GUIDE_COLOR);
+    for g in guides {
+        let c = guide_screen(view, g).round() + 0.5;
+        let seg = match g.axis {
+            GuideAxis::Horizontal => [Pos2::new(rect.min.x, c), Pos2::new(rect.max.x, c)],
+            GuideAxis::Vertical => [Pos2::new(c, rect.min.y), Pos2::new(c, rect.max.y)],
+        };
+        painter.line_segment(seg, stroke);
+    }
+}
+
+/// Paso «redondo» (1, 2 o 5 por una potencia de 10) de al menos `min_px` en pantalla.
+pub(super) fn ruler_step(zoom: f32, min_px: f32) -> f32 {
+    let want = min_px / zoom;
+    let mut p = 10f32.powf(want.log10().floor());
+    loop {
+        for m in [1.0, 2.0, 5.0] {
+            if m * p >= want {
+                return m * p;
+            }
+        }
+        p *= 10.0;
+    }
+}
+
+/// Reglas superpuestas al lienzo (arriba y a la izquierda), con marcas en unidades
+/// de mundo cuyo paso se adapta al zoom. Solo `Painter`.
+fn paint_rulers(painter: &egui::Painter, view: &View, rect: egui::Rect) {
+    let bg = theme::PANEL_BG;
+    let dim = theme::TEXT_DIM;
+    let top = egui::Rect::from_min_max(rect.min, Pos2::new(rect.max.x, rect.min.y + RULER_PX));
+    let left = egui::Rect::from_min_max(rect.min, Pos2::new(rect.min.x + RULER_PX, rect.max.y));
+    painter.rect_filled(top, 0, bg);
+    painter.rect_filled(left, 0, bg);
+    let edge = Stroke::new(1.0, theme::WIDGET_BG);
+    painter.line_segment([top.left_bottom(), top.right_bottom()], edge);
+    painter.line_segment([left.right_top(), left.right_bottom()], edge);
+    let zoom = view.cam.zoom;
+    let major = ruler_step(zoom, 60.0);
+    let minor = major / 5.0;
+    let font = egui::FontId::proportional(9.0);
+    let tick = Stroke::new(1.0, dim);
+    let (w_min, w_max) = (
+        view.to_world(Pos2::new(rect.min.x + RULER_PX, rect.min.y + RULER_PX)),
+        view.to_world(rect.max),
+    );
+    let label = |v: f32| format!("{}", v.round() as i64);
+    for i in (w_min.x / minor).ceil() as i64..=(w_max.x / minor).floor() as i64 {
+        let v = i as f32 * minor;
+        let x = view.to_screen(Vec2::new(v, 0.0)).x.round() + 0.5;
+        let is_major = i % 5 == 0;
+        let h = if is_major { 10.0 } else { 4.0 };
+        painter.line_segment([Pos2::new(x, top.max.y - h), Pos2::new(x, top.max.y)], tick);
+        if is_major {
+            painter.text(
+                Pos2::new(x + 2.0, top.min.y),
+                egui::Align2::LEFT_TOP,
+                label(v),
+                font.clone(),
+                dim,
+            );
+        }
+    }
+    for j in (w_min.y / minor).ceil() as i64..=(w_max.y / minor).floor() as i64 {
+        let v = j as f32 * minor;
+        let y = view.to_screen(Vec2::new(0.0, v)).y.round() + 0.5;
+        let is_major = j % 5 == 0;
+        let h = if is_major { 10.0 } else { 4.0 };
+        painter.line_segment(
+            [Pos2::new(left.max.x - h, y), Pos2::new(left.max.x, y)],
+            tick,
+        );
+        if is_major {
+            let galley = painter.layout_no_wrap(label(v), font.clone(), dim);
+            let pos = Pos2::new(left.min.x + 1.0, y + 2.0 + galley.size().x);
+            painter.add(
+                egui::epaint::TextShape::new(pos, galley, dim)
+                    .with_angle(-std::f32::consts::FRAC_PI_2),
+            );
+        }
+    }
+    painter.rect_filled(
+        egui::Rect::from_min_size(rect.min, egui::vec2(RULER_PX, RULER_PX)),
+        0,
+        bg,
+    );
+}
+
 fn handle_square(painter: &egui::Painter, c: Pos2, fill: Color32) {
     let r = egui::Rect::from_center_size(c, egui::vec2(HANDLE_PX, HANDLE_PX));
     painter.rect_filled(r, 1, fill);
@@ -1015,6 +1271,21 @@ fn paint_overlays(app: &TrazoApp, painter: &egui::Painter, view: &View, hover: O
                 egui::FontId::proportional(11.0),
                 theme::TEXT,
             );
+        }
+        Gesture::Guide { index, .. } => {
+            let g = match index {
+                Some(i) => app.doc.guides.get(*i),
+                None => app.doc.guides.last(),
+            };
+            if let (Some(g), Some(h)) = (g, hover) {
+                painter.text(
+                    h + egui::vec2(12.0, 12.0),
+                    egui::Align2::LEFT_TOP,
+                    format!("{:.0}", g.pos),
+                    egui::FontId::proportional(11.0),
+                    theme::TEXT,
+                );
+            }
         }
         Gesture::Rotate { angle, .. } => {
             let deg = angle.to_degrees();

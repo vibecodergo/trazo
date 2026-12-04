@@ -1750,7 +1750,8 @@ fn grid_defaults_and_toggle_actions_and_shortcuts() {
             visible: false,
             size: 10.0,
             snap_grid: false,
-            snap_guides: false
+            snap_guides: false,
+            rulers: false
         }
     );
     h.key(egui::Key::J, Modifiers::COMMAND);
@@ -1937,4 +1938,357 @@ fn grid_frame_time_with_1000_shapes() {
     h.frames(2);
     let con = measure(&mut h);
     println!("frame sin rejilla {sin:.3} ms, con rejilla {con:.3} ms");
+}
+
+// ------------------------------------------------------------ reglas y guías
+
+fn with_rulers(doc: Document) -> Harness {
+    let mut h = Harness::new(doc);
+    h.app.grid.rulers = true;
+    h.frames(2);
+    h
+}
+
+fn guide(axis: crate::model::GuideAxis, pos: f32) -> crate::model::Guide {
+    crate::model::Guide { axis, pos }
+}
+
+#[test]
+fn ruler_step_adapts_to_zoom() {
+    assert_eq!(canvas::ruler_step(1.0, 60.0), 100.0);
+    assert_eq!(canvas::ruler_step(10.0, 60.0), 10.0);
+    assert_eq!(canvas::ruler_step(0.1, 60.0), 1000.0);
+    assert_eq!(canvas::ruler_step(2.0, 60.0), 50.0);
+    for z in [0.05f32, 0.3, 1.0, 7.7, 64.0] {
+        assert!(canvas::ruler_step(z, 60.0) * z >= 60.0 - 1e-3);
+    }
+}
+
+#[test]
+fn rulers_toggle_by_action_and_shortcuts_and_ignored_when_typing() {
+    let (d, id) = one_rect();
+    let mut h = Harness::new(d);
+    assert!(!h.app.grid.rulers);
+    h.key(egui::Key::K, Modifiers::COMMAND);
+    assert!(h.app.grid.rulers);
+    assert_eq!(h.app.status.text, "Reglas visibles");
+    h.key(egui::Key::K, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert!(h.app.grid.snap_guides);
+    assert_eq!(h.app.status.text, "Ajuste a las guías activado");
+    h.app.run_action(Action::ToggleRulers);
+    h.app.run_action(Action::ToggleSnapGuides);
+    assert!(!h.app.grid.rulers && !h.app.grid.snap_guides);
+    assert!(h.app.history.undo.is_empty() && !h.app.is_modified());
+    h.app.layers.renaming = Some((id, "x".to_string()));
+    h.app.layers.focus_pending = true;
+    h.frames(4);
+    h.key(egui::Key::K, Modifiers::COMMAND);
+    assert!(!h.app.grid.rulers);
+}
+
+#[test]
+fn rulers_do_not_shift_world_coordinates() {
+    let (d, id) = one_rect();
+    let mut h = with_rulers(d);
+    h.click_world(Vec2::new(200.0, 150.0));
+    assert_eq!(h.app.selection, vec![id]);
+    h.drag_world(Vec2::new(200.0, 150.0), Vec2::new(230.0, 170.0));
+    let b = h.app.doc.get(id).unwrap().bounds();
+    assert!(
+        close(b.min.x, 130.0, 0.5) && close(b.min.y, 120.0, 0.5),
+        "{b:?}"
+    );
+}
+
+#[test]
+fn drag_from_top_ruler_creates_horizontal_guide_without_rerasterizing() {
+    use crate::model::GuideAxis;
+    let (d, _) = one_rect();
+    let mut h = with_rulers(d);
+    let n = h.app.canvas.render_count;
+    let o = h.app.canvas.origin;
+    let from = o + egui::vec2(400.0, 9.0);
+    let to = h.screen(Vec2::new(0.0, 250.0)) + egui::vec2(400.0 - h.screen(Vec2::ZERO).x, 0.0);
+    drag_rotate(&mut h, from, to);
+    assert_eq!(h.app.doc.guides.len(), 1);
+    assert_eq!(h.app.doc.guides[0].axis, GuideAxis::Horizontal);
+    assert!(
+        close(h.app.doc.guides[0].pos, 250.0, 0.5),
+        "{:?}",
+        h.app.doc.guides
+    );
+    assert_eq!(h.app.history.undo.len(), 1);
+    assert_eq!(h.app.canvas.render_count, n, "las guías no re-rasterizan");
+    assert!(h.app.is_modified());
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert!(h.app.doc.guides.is_empty());
+    h.key(egui::Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(h.app.doc.guides.len(), 1);
+    assert_eq!(h.app.doc.shapes.len(), 1, "no se crea ninguna forma");
+}
+
+#[test]
+fn drag_from_left_ruler_creates_vertical_guide() {
+    use crate::model::GuideAxis;
+    let (d, _) = one_rect();
+    let mut h = with_rulers(d);
+    let o = h.app.canvas.origin;
+    let from = o + egui::vec2(9.0, 400.0);
+    let to = h.screen(Vec2::new(320.0, 0.0)) + egui::vec2(0.0, 400.0 - h.screen(Vec2::ZERO).y);
+    drag_rotate(&mut h, from, to);
+    assert_eq!(h.app.doc.guides.len(), 1);
+    assert_eq!(h.app.doc.guides[0].axis, GuideAxis::Vertical);
+    assert!(close(h.app.doc.guides[0].pos, 320.0, 0.5));
+    assert_eq!(h.app.history.undo.len(), 1);
+}
+
+#[test]
+fn dropping_a_new_guide_back_on_the_ruler_creates_nothing() {
+    let (d, _) = one_rect();
+    let mut h = with_rulers(d);
+    let o = h.app.canvas.origin;
+    let from = o + egui::vec2(400.0, 9.0);
+    drag_rotate(&mut h, from, from + egui::vec2(30.0, 5.0));
+    assert!(h.app.doc.guides.is_empty());
+    assert!(h.app.history.undo.is_empty());
+}
+
+#[test]
+fn ruler_click_and_drag_do_not_use_the_tools() {
+    let (d, id) = one_rect();
+    let mut h = with_rulers(d);
+    h.app.selection = vec![id];
+    let o = h.app.canvas.origin;
+    h.click_at(o + egui::vec2(300.0, 9.0));
+    assert_eq!(
+        h.app.selection,
+        vec![id],
+        "un clic en la regla no deselecciona"
+    );
+    h.app.set_tool(Tool::Rect);
+    drag_rotate(
+        &mut h,
+        o + egui::vec2(300.0, 9.0),
+        o + egui::vec2(380.0, 120.0),
+    );
+    assert_eq!(h.app.doc.shapes.len(), 1, "no se crea ninguna rectángulo");
+    assert_eq!(
+        h.app.doc.guides.len(),
+        1,
+        "se crea una guía con cualquier herramienta"
+    );
+}
+
+#[test]
+fn moving_a_guide_is_one_entry_and_dropping_on_the_ruler_deletes_it() {
+    use crate::model::GuideAxis;
+    let (mut d, _) = one_rect();
+    d.guides = vec![
+        guide(GuideAxis::Horizontal, 300.0),
+        guide(GuideAxis::Vertical, 50.0),
+    ];
+    let mut h = with_rulers(d);
+    let n = h.app.canvas.render_count;
+    let x = 450.0;
+    let from = h.screen(Vec2::new(x, 300.0));
+    let to = h.screen(Vec2::new(x, 330.0));
+    drag_rotate(&mut h, from, to);
+    assert!(
+        close(h.app.doc.guides[0].pos, 330.0, 0.5),
+        "{:?}",
+        h.app.doc.guides
+    );
+    assert_eq!(h.app.doc.guides[1].pos, 50.0);
+    assert_eq!(h.app.history.undo.len(), 1);
+    assert_eq!(h.app.canvas.render_count, n);
+    // Soltarla sobre la regla de arriba la borra.
+    let top = h.app.canvas.origin + egui::vec2(x_screen(&h, x), 5.0);
+    let from = h.screen(Vec2::new(x, 330.0));
+    drag_rotate(&mut h, from, top);
+    assert_eq!(h.app.doc.guides.len(), 1);
+    assert_eq!(h.app.doc.guides[0].axis, GuideAxis::Vertical);
+    assert_eq!(h.app.history.undo.len(), 2);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert_eq!(h.app.doc.guides.len(), 2);
+    h.key(egui::Key::Z, Modifiers::COMMAND);
+    assert!(close(h.app.doc.guides[0].pos, 300.0, 1e-3));
+}
+
+fn x_screen(h: &Harness, world_x: f32) -> f32 {
+    h.screen(Vec2::new(world_x, 0.0)).x - h.app.canvas.origin.x
+}
+
+#[test]
+fn guides_are_only_draggable_with_the_select_tool() {
+    use crate::model::GuideAxis;
+    let (mut d, _) = one_rect();
+    d.guides = vec![guide(GuideAxis::Horizontal, 400.0)];
+    let mut h = with_rulers(d);
+    h.app.set_tool(Tool::Rect);
+    let from = h.screen(Vec2::new(450.0, 400.0));
+    let to = h.screen(Vec2::new(520.0, 460.0));
+    drag_rotate(&mut h, from, to);
+    assert_eq!(
+        h.app.doc.guides[0].pos, 400.0,
+        "la guía no se mueve con Rectángulo"
+    );
+    assert_eq!(h.app.doc.shapes.len(), 2, "se crea un rectángulo");
+}
+
+#[test]
+fn guides_work_without_rulers_visible_and_are_drawn_with_the_painter() {
+    use crate::model::GuideAxis;
+    let (mut d, _) = one_rect();
+    let mut h = Harness::new(d.clone());
+    h.frames(2);
+    let base = h.shape_count;
+    d.guides = vec![
+        guide(GuideAxis::Horizontal, 400.0),
+        guide(GuideAxis::Vertical, 100.0),
+    ];
+    h.app.replace_document(d, None);
+    h.frames(3);
+    assert!(!h.app.grid.rulers);
+    assert!(h.shape_count > base, "{} {}", h.shape_count, base);
+    let from = h.screen(Vec2::new(450.0, 400.0));
+    let to = h.screen(Vec2::new(450.0, 430.0));
+    drag_rotate(&mut h, from, to);
+    assert!(close(h.app.doc.guides[0].pos, 430.0, 0.5));
+}
+
+#[test]
+fn exports_ignore_guides() {
+    use crate::model::GuideAxis;
+    let (d, _) = one_rect();
+    let svg0 = crate::export_svg::to_svg(&d);
+    let png0 = crate::export_png::png_bytes(&d, 1.0).unwrap();
+    let mut g = d.clone();
+    g.guides = vec![
+        guide(GuideAxis::Horizontal, 50.0),
+        guide(GuideAxis::Vertical, 60.0),
+    ];
+    assert_eq!(crate::export_svg::to_svg(&g), svg0);
+    assert_eq!(crate::export_png::png_bytes(&g, 1.0).unwrap(), png0);
+    assert!(!crate::export_svg::selection_svg(&g, &[g.shapes[0].id]).contains("guide"));
+}
+
+#[test]
+fn snap_to_guides_for_create_move_and_resize() {
+    use crate::model::GuideAxis;
+    let mut d = Document::new();
+    d.guides = vec![
+        guide(GuideAxis::Vertical, 153.0),
+        guide(GuideAxis::Horizontal, 97.0),
+    ];
+    // Crear: con el ajuste a guías (sin rejilla) el punto cae sobre ellas.
+    let mut h = Harness::new(d.clone());
+    h.app.grid.snap_guides = true;
+    h.app.set_tool(Tool::Rect);
+    h.drag_world(Vec2::new(150.0, 100.0), Vec2::new(300.0, 200.0));
+    let b = h.app.doc.shapes[0].bounds();
+    assert!(
+        close(b.min.x, 153.0, 0.01) && close(b.min.y, 97.0, 0.01),
+        "{b:?}"
+    );
+    assert!(
+        close(b.max.x, 300.0, 0.6) && close(b.max.y, 200.0, 0.6),
+        "no cae en la rejilla"
+    );
+    // Mover: el borde izquierdo (o el que corresponda) salta a la guía.
+    let id = h.app.doc.shapes[0].id;
+    h.app.selection = vec![id];
+    h.frames(2);
+    h.drag_world(Vec2::new(220.0, 150.0), Vec2::new(150.0, 200.0));
+    let b = h.app.doc.get(id).unwrap().bounds();
+    assert!(
+        [b.min.x, b.max.x, b.center().x]
+            .iter()
+            .any(|v| close(*v, 153.0, 0.01)),
+        "{b:?}"
+    );
+    // Sin la opción activada o con Alt no se ajusta.
+    let mut h2 = Harness::new(d);
+    h2.app.set_tool(Tool::Rect);
+    h2.drag_world(Vec2::new(150.0, 100.0), Vec2::new(300.0, 200.0));
+    let b = h2.app.doc.shapes[0].bounds();
+    assert!(
+        close(b.min.x, 150.0, 0.6) && !close(b.min.x, 153.0, 0.2),
+        "{b:?}"
+    );
+}
+
+#[test]
+fn resize_snaps_the_dragged_edge_to_a_guide() {
+    use crate::model::GuideAxis;
+    let (mut d, id) = one_rect(); // x 100..300, y 100..200
+    d.guides = vec![guide(GuideAxis::Vertical, 333.0)];
+    let mut h = Harness::new(d);
+    h.app.grid.snap_guides = true;
+    h.click_world(Vec2::new(200.0, 150.0));
+    h.drag_world(Vec2::new(300.0, 200.0), Vec2::new(330.0, 200.0));
+    let b = h.app.doc.get(id).unwrap().bounds();
+    assert!(close(b.max.x, 333.0, 0.01), "{b:?}");
+    h.app.history.undo.clear();
+}
+
+#[test]
+fn guides_are_saved_in_the_document_and_modify_it() {
+    use crate::model::GuideAxis;
+    let (d, _) = one_rect();
+    let mut h = Harness::new(d);
+    assert!(!h.app.is_modified());
+    h.app.edit_guides().push(guide(GuideAxis::Vertical, 10.0));
+    h.app.commit_pending();
+    assert!(h.app.is_modified());
+    let json = crate::io::to_json(&h.app.doc);
+    assert_eq!(crate::io::from_json(&json).unwrap().guides.len(), 1);
+}
+
+#[test]
+fn move_with_snap_from_a_misaligned_box_aligns_the_closest_edge() {
+    let mut d = Document::new();
+    // x 103..157 (centro 130), y 100..150.
+    let id = d.add(
+        ShapeKind::Rect {
+            rect: Rect::from_xywh(103.0, 100.0, 54.0, 50.0),
+        },
+        Style::default(),
+    );
+    let mut h = Harness::new(d);
+    h.app.grid.snap_grid = true;
+    h.click_world(Vec2::new(130.0, 125.0));
+    // +12 en x: bordes 115, 142, 169 → el derecho (+1) es la menor corrección.
+    h.drag_world(Vec2::new(130.0, 125.0), Vec2::new(142.0, 125.0));
+    let b = h.app.doc.get(id).unwrap().bounds();
+    assert!(close(b.max.x, 170.0, 0.05), "{b:?}");
+    assert!(
+        !snapped(b.min.x),
+        "el izquierdo no está en la rejilla: {b:?}"
+    );
+    assert!(close(b.width(), 54.0, 0.01), "el tamaño no cambia");
+    assert_eq!(h.app.history.undo.len(), 1);
+}
+
+#[test]
+fn resize_with_shift_keeps_ratio_and_snaps_the_dragged_point() {
+    let (d, id) = one_rect(); // 200 x 100, proporción 2:1
+    let mut h = Harness::new(d);
+    h.app.grid.snap_grid = true;
+    h.click_world(Vec2::new(200.0, 150.0));
+    h.mods = Modifiers::SHIFT;
+    h.drag_world(Vec2::new(300.0, 200.0), Vec2::new(343.0, 202.0));
+    h.mods = Modifiers::NONE;
+    let b = h.app.doc.get(id).unwrap().bounds();
+    assert!(
+        close(b.min.x, 100.0, 0.01) && close(b.min.y, 100.0, 0.01),
+        "{b:?}"
+    );
+    assert!(
+        close(b.width() / b.height(), 2.0, 0.01),
+        "se mantiene la proporción: {b:?}"
+    );
+    // El punto del tirador se ajustó a la rejilla antes de aplicar la proporción:
+    // x 343 → 340, y 202 → 200; con proporción 2:1 manda el eje mayor.
+    assert!(snapped(b.max.x) || snapped(b.max.y), "{b:?}");
+    assert_eq!(h.app.history.undo.len(), 1);
 }

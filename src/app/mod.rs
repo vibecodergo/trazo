@@ -102,6 +102,10 @@ pub enum Action {
     ToggleGrid,
     /// Activar o desactivar el ajuste a la rejilla.
     ToggleSnapGrid,
+    /// Mostrar u ocultar las reglas.
+    ToggleRulers,
+    /// Activar o desactivar el ajuste a las guías.
+    ToggleSnapGuides,
     SelectAll,
     Escape,
     Enter,
@@ -120,8 +124,10 @@ pub struct GridSettings {
     pub size: f32,
     /// Ajustar al crear, mover y escalar.
     pub snap_grid: bool,
-    /// Reservado para las guías (punto 6); aún sin control en la interfaz.
+    /// Ajustar a las guías del documento al crear, mover y escalar.
     pub snap_guides: bool,
+    /// Mostrar las reglas (18 px arriba y a la izquierda del lienzo).
+    pub rulers: bool,
 }
 
 impl Default for GridSettings {
@@ -131,6 +137,7 @@ impl Default for GridSettings {
             size: 10.0,
             snap_grid: false,
             snap_guides: false,
+            rulers: false,
         }
     }
 }
@@ -156,6 +163,9 @@ pub struct TrazoApp {
     pub grid: GridSettings,
     /// Contador que cambia con cada modificación del documento (caché de render).
     pub doc_gen: u64,
+    /// Parte de `doc_gen` debida solo a cambios de guías: no invalidan el render
+    /// (las guías se dibujan con el `Painter`), ver `raster_gen`.
+    guide_gen: u64,
     pub status: Status,
     pub cursor_world: Option<Vec2>,
     pub canvas: canvas::CanvasState,
@@ -200,6 +210,7 @@ impl TrazoApp {
             new_style: Style::default(),
             grid: GridSettings::default(),
             doc_gen: 1,
+            guide_gen: 0,
             status: Status::default(),
             cursor_world: None,
             canvas: canvas::CanvasState::default(),
@@ -228,6 +239,23 @@ impl TrazoApp {
         }
         self.doc_gen += 1;
         &mut self.doc
+    }
+
+    /// Como `edit`, pero solo para las guías: entra en el mismo historial por
+    /// `commit_pending`, y no invalida la caché de render (`raster_gen`).
+    pub fn edit_guides(&mut self) -> &mut Vec<crate::model::Guide> {
+        if self.pending.is_none() {
+            self.pending = Some(self.doc.clone());
+        }
+        self.doc_gen += 1;
+        self.guide_gen += 1;
+        &mut self.doc.guides
+    }
+
+    /// Generación del documento relevante para rasterizar: ignora las ediciones de
+    /// guías.
+    pub fn raster_gen(&self) -> u64 {
+        self.doc_gen - self.guide_gen
     }
 
     /// Cierra la edición en curso: si el documento cambió, registra el estado
@@ -682,6 +710,22 @@ impl TrazoApp {
                     "Ajuste a la rejilla desactivado"
                 });
             }
+            Action::ToggleRulers => {
+                self.grid.rulers = !self.grid.rulers;
+                self.set_status(if self.grid.rulers {
+                    "Reglas visibles"
+                } else {
+                    "Reglas ocultas"
+                });
+            }
+            Action::ToggleSnapGuides => {
+                self.grid.snap_guides = !self.grid.snap_guides;
+                self.set_status(if self.grid.snap_guides {
+                    "Ajuste a las guías activado"
+                } else {
+                    "Ajuste a las guías desactivado"
+                });
+            }
             Action::SelectAll => {
                 self.selection = self
                     .doc
@@ -750,6 +794,10 @@ impl TrazoApp {
             if i.consume_key(cs, Key::V) {
                 out.push(Action::PasteInPlace);
             }
+            // Ctrl+K / Ctrl+Mayús+K: mostrar reglas / ajustar a las guías.
+            if i.consume_key(cs, Key::K) {
+                out.push(Action::ToggleSnapGuides);
+            }
             // Ctrl+J / Ctrl+Mayús+J: mostrar rejilla / ajustar a la rejilla.
             if i.consume_key(cs, Key::J) {
                 out.push(Action::ToggleSnapGrid);
@@ -782,6 +830,7 @@ impl TrazoApp {
                 (Key::A, Action::SelectAll),
                 (Key::R, Action::Rotate90(true)),
                 (Key::J, Action::ToggleGrid),
+                (Key::K, Action::ToggleRulers),
                 (Key::Num0, Action::FitView),
             ];
             for (k, a) in pairs {
@@ -1030,6 +1079,18 @@ impl TrazoApp {
                         "Ctrl+Mayús+J",
                         self.grid.snap_grid,
                         Action::ToggleSnapGrid,
+                    ),
+                    (
+                        "Mostrar reglas",
+                        "Ctrl+K",
+                        self.grid.rulers,
+                        Action::ToggleRulers,
+                    ),
+                    (
+                        "Ajustar a las guías",
+                        "Ctrl+Mayús+K",
+                        self.grid.snap_guides,
+                        Action::ToggleSnapGuides,
                     ),
                 ] {
                     if ui
