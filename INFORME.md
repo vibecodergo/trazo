@@ -133,7 +133,7 @@ Comandos ejecutados tras cada punto (Linux, Xvfb); el detalle de cada decisión 
   interfaz); `cargo clippy --all-targets` → 0 avisos; `--capturas` → `CAPTURAS OK ...
   18-giro-con-tirador.png` (en a59ea03 solo cambiaron `14-menu-objeto.png`, regenerada, y la
   nueva `18-giro-con-tirador.png`).
-- **Punto 5, rejilla y ajuste (D21)**: `cargo test` → 235 pasadas, 0 fallidas;
+- **Punto 5, rejilla y ajuste (D21)**: `cargo test` → 235 pasadas, 0 fallidas, 1 ignorada (la medición);
   `cargo clippy --all-targets` → 0 avisos; `--capturas` → `CAPTURAS OK ...
   19-menu-ver-rejilla.png` (todas las capturas se regeneraron porque la barra de menús
   tiene «Ver»). Medición (`cargo test --release -- --ignored --nocapture
@@ -148,7 +148,7 @@ Está listado en `README.md` → «No implementado». Lo principal:
 - Texto.
 - Degradados y efectos.
 - Opciones de trazo (discontinuo, extremos, uniones).
-- Guías, rejilla y ajuste.
+- Guías y reglas, y el ajuste a guías.
 - Operaciones booleanas.
 - Importar SVG.
 - Selector de archivos nativo: se usa un diálogo propio con un campo de ruta.

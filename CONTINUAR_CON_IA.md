@@ -50,7 +50,7 @@ Estado: las fases 0 a 8 del `PLAN.md` están hechas, con revisión del superviso
 
 Lo que NO hace (ver «No implementado» en el README): editar nodos de una ruta ya
 creada, portapapeles del sistema (hay uno interno, D15; Ctrl+D también duplica), texto, degradados,
-opacidad por forma, efectos, discontinuos y extremos de trazo, guías, rejilla, ajuste,
+opacidad por forma, efectos, discontinuos y extremos de trazo, guías, reglas, ajuste a guías,
 booleanas, importar SVG, selector de archivos nativo (hay un
 diálogo propio con campo de ruta, D5), varios documentos, archivos recientes,
 autoguardado, preferencias y tema claro. Fuera de alcance: colaboración, componentes,

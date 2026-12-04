@@ -413,11 +413,15 @@ el borde superior de la mesa el tirador puede quedar fuera de la vista.
    candidatos dentro de la tolerancia), `snap_rect_move` (borde menor, centro y borde
    mayor por eje) y `snap_point`. Paso no positivo o no finito = sin ajuste.
 3. Tolerancia: 6 px de pantalla (`SNAP_TOL_PX`) convertidos a mundo con el zoom. Con paso
-   10 y zoom ≥ 1,2 no siempre cae una línea dentro de la tolerancia; es lo esperado.
+   10, con zoom ≤ 1,2 siempre hay una línea dentro de la tolerancia y con zoom > 1,2 no
+   siempre; es lo esperado.
 4. Aplicación en `canvas.rs`: crear (inicio y final del arrastre, y nodos de la
    herramienta Ruta), mover (bbox editable de la selección) y escalar (punto del tirador
    antes de `resize_with_handle`). Alt mantenido suspende el ajuste durante el gesto;
-   ningún otro código usaba Alt en el lienzo y los atajos ya se ignoraban con Alt.
+   ningún otro código usaba Alt en el lienzo; los atajos sin Ctrl ya se ignoraban con Alt
+   (`collect_shortcuts`), pero Ctrl+Alt+letra sigue activando el atajo de Ctrl+letra.
+   **Hipótesis**: en Linux el gestor de ventanas puede capturar Alt+clic (p. ej. para
+   mover ventanas) y Trazo no recibiría el gesto; no se ha probado en un escritorio real.
 5. **Mover ahora parte de la copia inicial** (como Escalar y Girar): `Gesture::Move`
    guarda `start`, `orig`, `orig_bounds` y `applied`; cada frame restaura las formas y
    aplica el desplazamiento total, sin acumular error de deltas; solo se llama a

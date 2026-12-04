@@ -322,7 +322,7 @@ Estas funciones no existen en esta versión:
 - **Degradados, patrones, opacidad por forma y efectos** (sombras, desenfoque). El
   relleno y el trazo son colores sólidos; el canal alfa del color sí se respeta.
 - **Opciones de trazo**: discontinuo, extremos, uniones y alineación del trazo.
-- **Guías, reglas, rejilla y ajuste** (snap).
+- **Guías y reglas, y el ajuste a guías**.
 - **Operaciones booleanas** entre formas.
 - **Importar SVG** u otros formatos; solo se abre `.trazo.json`.
 - **Selector de archivos nativo**: abrir, guardar y exportar usan un diálogo propio
