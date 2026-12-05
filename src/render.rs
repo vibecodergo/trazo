@@ -63,7 +63,7 @@ pub fn draw_shape(pixmap: &mut Pixmap, shape: &Shape, transform: Transform) {
         && style.stroke_width.is_finite()
         && style.stroke_width > 0.0
     {
-        let st = stroke_for(style);
+        let st = stroke_for(shape);
         pixmap.stroke_path(&path, &paint(stroke), &st, transform, None);
     }
 }
@@ -71,8 +71,9 @@ pub fn draw_shape(pixmap: &mut Pixmap, shape: &Shape, transform: Transform) {
 /// Trazo de tiny-skia para un estilo: grosor, extremo, unión y discontinuo. Con
 /// los valores por defecto (extremo plano, inglete, continuo) es exactamente el
 /// `Stroke` que Trazo usaba antes de las opciones de trazo.
-fn stroke_for(style: &crate::model::Style) -> Stroke {
+fn stroke_for(shape: &Shape) -> Stroke {
     use crate::model::{Cap, Join};
+    let style = &shape.style;
     Stroke {
         width: style.stroke_width,
         line_cap: match style.cap {
@@ -85,7 +86,7 @@ fn stroke_for(style: &crate::model::Style) -> Stroke {
             Join::Round => LineJoin::Round,
             Join::Bevel => LineJoin::Bevel,
         },
-        dash: style
+        dash: shape
             .dash_pattern()
             .and_then(|[on, off]| StrokeDash::new(vec![on, off], 0.0)),
         ..Stroke::default()

@@ -302,3 +302,89 @@ fn perf_dashed_vs_continuous_1000_shapes() {
     let dots = time(&build([0.0, 4.0], Cap::Round));
     println!("1000 elipses: continuo {cont:.1} ms, discontinuo {dash:.1} ms, punteado {dots:.1} ms");
 }
+
+fn dashed_line(len: f32, dash: [f32; 2]) -> Document {
+    use trazo::Cap;
+    let mut d = Document::new();
+    d.width = 200.0;
+    d.height = 100.0;
+    d.add(
+        ShapeKind::Line { a: Vec2::new(10.0, 50.0), b: Vec2::new(10.0 + len, 50.0) },
+        Style { fill: None, stroke: Some(Color::BLACK), stroke_width: 2.0, cap: Cap::Butt, dash, ..Style::default() },
+    );
+    d
+}
+
+#[test]
+fn microscopic_dash_exports_fast_and_svg_matches_png() {
+    use std::time::Instant;
+    // Antes: [0.0001, 0.0001] en 160 unidades eran ~800 000 rayas y 87 s de PNG.
+    for dash in [[1e-4, 1e-4], [1e-30, 0.0], [0.0, 1e-9], [0.01, 0.01], [0.0, 0.01]] {
+        let d = dashed_line(160.0, dash);
+        let t = Instant::now();
+        let png = png_bytes(&d, 1.0).unwrap();
+        let svg = to_svg(&d);
+        assert!(t.elapsed().as_secs_f32() < 1.0, "{dash:?} tardó {:?}", t.elapsed());
+        assert!(!png.is_empty());
+        check_well_formed(&svg).unwrap();
+        // El SVG nunca escribe un patrón «0 0» (que sería continuo) cuando el PNG lo
+        // dibuja punteado, ni al revés.
+        let continuous_png = d.shapes[0].dash_pattern().is_none();
+        assert_eq!(continuous_png, !svg.contains("stroke-dasharray"), "{dash:?}: {svg}");
+        assert!(!svg.contains("stroke-dasharray=\"0 0\""), "{dash:?}");
+    }
+    // Pocos tramos minúsculos: [0.01, 0.01] sobre 160 unidades son 8 000 rayas y se mantiene.
+    assert_eq!(dashed_line(160.0, [0.01, 0.01]).shapes[0].dash_pattern(), Some([0.01, 0.01]));
+    // Un hueco menor que DASH_MIN no se ve: continuo (el tope de rayas se prueba aparte).
+    let long = dashed_line(160.0, [0.005, 0.005]);
+    assert_eq!(long.shapes[0].dash_pattern(), None);
+    let d = dashed_line(160.0, [0.01, 0.005]);
+    let t = Instant::now();
+    let _ = png_bytes(&d, 1.0).unwrap();
+    assert!(t.elapsed().as_secs_f32() < 1.0);
+    // Un patrón razonable no cambia.
+    assert_eq!(dashed_line(160.0, [4.0, 3.0]).shapes[0].dash_pattern(), Some([4.0, 3.0]));
+}
+
+#[test]
+fn dash_count_limit_applies_to_long_shapes_the_same_in_svg_and_png() {
+    use trazo::model::MAX_DASHES;
+    let period = 0.1f32;
+    // Justo por debajo y por encima del tope de rayas.
+    let ok_len = MAX_DASHES * period * 0.9;
+    let too_long = MAX_DASHES * period * 1.1;
+    let d1 = dashed_line(ok_len, [period / 2.0, period / 2.0]);
+    let d2 = dashed_line(too_long, [period / 2.0, period / 2.0]);
+    assert!(d1.shapes[0].dash_pattern().is_some() && to_svg(&d1).contains("stroke-dasharray"));
+    assert!(d2.shapes[0].dash_pattern().is_none() && !to_svg(&d2).contains("stroke-dasharray"));
+}
+
+/// Medición (no es una prueba): `cargo test --release --test export -- --ignored --nocapture
+/// perf_dash_count`. Justifica `MAX_DASHES`.
+#[test]
+#[ignore = "medición de rendimiento; ejecutar a mano en release"]
+fn perf_dash_count() {
+    use std::time::Instant;
+    use tiny_skia::{Paint, PathBuilder, Stroke, StrokeDash, Transform};
+    // Se llama a tiny-skia directamente para medir también por encima del tope.
+    for (n, round) in [(1_000.0f32, false), (10_000.0, false), (100_000.0, false), (800_000.0, false), (10_000.0, true), (100_000.0, true)] {
+        let mut pb = PathBuilder::new();
+        pb.move_to(10.0, 50.0);
+        pb.line_to(170.0, 50.0);
+        let path = pb.finish().unwrap();
+        let period = 160.0 / n;
+        let stroke = Stroke {
+            width: 2.0,
+            line_cap: if round { tiny_skia::LineCap::Round } else { tiny_skia::LineCap::Butt },
+            dash: StrokeDash::new(vec![period / 2.0, period / 2.0], 0.0),
+            ..Stroke::default()
+        };
+        let mut pm = Pixmap::new(200, 100).unwrap();
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(0, 0, 0, 255);
+        let t = Instant::now();
+        pm.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+        let ms = t.elapsed().as_secs_f64() * 1000.0;
+        println!("{n:>8} rayas (periodo {period:.5}, extremo redondo: {round}): {ms:.1} ms");
+    }
+}

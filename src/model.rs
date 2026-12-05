@@ -110,12 +110,41 @@ pub struct Style {
     pub dash: [f32; 2],
 }
 
+/// Valor mínimo (unidades de mundo) de un segmento no nulo del patrón de
+/// discontinuo. Es lo que el SVG puede escribir con 3 decimales (`fmt_num`), de modo
+/// que PNG y SVG ven el mismo patrón.
+pub const DASH_MIN: f32 = 0.01;
+
+/// Número máximo de rayas por forma. Por encima el trazo se dibuja continuo (en PNG y
+/// en SVG): un patrón microscópico sobre una forma larga generaba cientos de miles de
+/// rayas y bloqueaba la aplicación (D24, medición).
+pub const MAX_DASHES: f32 = 10_000.0;
+
+/// Acota un patrón `[raya, hueco]` finito y no negativo: un hueco menor que
+/// `DASH_MIN` no se ve, así que el trazo es continuo (`[0, 0]`); una raya positiva
+/// menor que `DASH_MIN` sube a `DASH_MIN`; una raya 0 se conserva (puntos con extremo
+/// redondo).
+pub fn normalize_dash(dash: [f32; 2]) -> [f32; 2] {
+    let [on, off] = dash;
+    if off < DASH_MIN {
+        [0.0, 0.0]
+    } else if on > 0.0 && on < DASH_MIN {
+        [DASH_MIN, off]
+    } else {
+        dash
+    }
+}
+
 impl Style {
-    /// Patrón de discontinuo efectivo: `None` si el trazo es continuo.
+    /// Patrón de discontinuo efectivo (ya acotado, ver `normalize_dash`): `None` si el
+    /// trazo es continuo o el patrón no es válido (negativo o no finito).
     pub fn dash_pattern(&self) -> Option<[f32; 2]> {
         let [on, off] = self.dash;
-        (on.is_finite() && off.is_finite() && on >= 0.0 && off >= 0.0 && on + off > 0.0)
-            .then_some([on, off])
+        if !(on.is_finite() && off.is_finite() && on >= 0.0 && off >= 0.0) {
+            return None;
+        }
+        let [on, off] = normalize_dash([on, off]);
+        (on + off > 0.0).then_some([on, off])
     }
 }
 
@@ -294,6 +323,19 @@ pub struct Shape {
 }
 
 impl Shape {
+    /// Patrón de discontinuo con el que se dibuja y exporta la forma: el del estilo
+    /// (acotado) salvo que produjera más de `MAX_DASHES` rayas, caso en que el trazo es
+    /// continuo. La longitud se estima por exceso con el polígono de control.
+    pub fn dash_pattern(&self) -> Option<[f32; 2]> {
+        let [on, off] = self.style.dash_pattern()?;
+        let (segs, _) = self.kind.outline_cubics();
+        let len: f32 = segs
+            .iter()
+            .map(|c| c[0].distance(c[1]) + c[1].distance(c[2]) + c[2].distance(c[3]))
+            .sum();
+        (len / (on + off) <= MAX_DASHES).then_some([on, off])
+    }
+
     /// Bbox geométrico, sin tener en cuenta el grosor del trazo.
     pub fn bounds(&self) -> Rect {
         self.kind.bounds()

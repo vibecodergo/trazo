@@ -128,7 +128,8 @@ fn migrate(mut doc: Document, from: u32) -> Document {
 /// disuelve los grupos de una sola forma. Errores: ids duplicados o 0, id de grupo
 /// 0 o mayor que `MAX_ID` (las guías no finitas se descartan),
 /// grosor de trazo o patrón de discontinuo no finitos o negativos, coordenadas no finitas, tamaño de mesa
-/// no positivo.
+/// no positivo. Un patrón de discontinuo con valores minúsculos se acota
+/// (`model::normalize_dash`).
 pub fn validate_and_repair(doc: &mut Document) -> Result<(), IoError> {
     let bad = |m: String| Err(IoError::InvalidDocument(m));
     if !(doc.width.is_finite() && doc.width > 0.0 && doc.height.is_finite() && doc.height > 0.0) {
@@ -181,6 +182,9 @@ pub fn validate_and_repair(doc: &mut Document) -> Result<(), IoError> {
     }
     // Repara rectángulos invertidos (p. ej. escritos a mano).
     for s in &mut doc.shapes {
+        // Acota el patrón de discontinuo (valores minúsculos) para que PNG y SVG
+        // coincidan y no haya millones de rayas.
+        s.style.dash = crate::model::normalize_dash(s.style.dash);
         if let ShapeKind::Rect { rect } | ShapeKind::Ellipse { rect } = &mut s.kind {
             *rect = rect.normalized();
         }

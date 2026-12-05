@@ -356,3 +356,20 @@ fn guides_roundtrip_and_non_finite_guides_are_dropped() {
     j["schema_version"] = serde_json::json!(2);
     assert!(from_json(&j.to_string()).unwrap().guides.is_empty());
 }
+
+#[test]
+fn tiny_dash_values_are_repaired_on_load() {
+    use trazo::model::{DASH_MIN, normalize_dash};
+    assert_eq!(normalize_dash([1e-4, 1e-4]), [0.0, 0.0], "hueco invisible: continuo");
+    assert_eq!(normalize_dash([1e-30, 0.0]), [0.0, 0.0]);
+    assert_eq!(normalize_dash([0.0, 1e-9]), [0.0, 0.0]);
+    assert_eq!(normalize_dash([0.001, 5.0]), [DASH_MIN, 5.0], "raya minúscula sube al mínimo");
+    assert_eq!(normalize_dash([0.0, 2.0]), [0.0, 2.0], "puntos: raya 0 se conserva");
+    assert_eq!(normalize_dash([6.0, 3.5]), [6.0, 3.5]);
+    let mut d = sample_doc();
+    d.shapes[0].style.dash = [1e-4, 1e-4];
+    d.shapes[1].style.dash = [0.001, 5.0];
+    let back = from_json(&to_json(&d)).unwrap();
+    assert_eq!(back.shapes[0].style.dash, [0.0, 0.0]);
+    assert_eq!(back.shapes[1].style.dash, [DASH_MIN, 5.0]);
+}

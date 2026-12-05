@@ -70,7 +70,7 @@ fn style_attrs(shape: &Shape) -> String {
         let _ = write!(out, " stroke-width=\"{}\"", fmt_num(st.stroke_width));
         // Solo se escriben cuando no son los valores por defecto de SVG
         // (butt / miter / continuo), así el SVG de documentos antiguos no cambia.
-        if let Some([on, off]) = st.dash_pattern() {
+        if let Some([on, off]) = shape.dash_pattern() {
             let _ = write!(
                 out,
                 " stroke-dasharray=\"{} {}\"",

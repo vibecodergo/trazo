@@ -548,6 +548,30 @@ tapados.
    de la mesa): 21,1 ms continuo, 22,9 ms discontinuo (+8 %), 38,1 ms punteado con extremo
    redondo (+80 %: muchísimos puntos). No es un problema, pero conviene saberlo.
 
+8. **Límites del patrón** (corrección tras la revisión: un `[0.0001, 0.0001]` en una línea
+   de 160 unidades se exportaba en 87 s y bloqueaba al abrir el archivo):
+   - Un segmento no nulo del patrón vale como mínimo `model::DASH_MIN` = 0,01 unidades,
+     que es lo que `fmt_num` (3 decimales) puede escribir en el SVG. `model::normalize_dash`:
+     un hueco menor que 0,01 no se ve, así que el patrón pasa a `[0, 0]` (continuo); una raya
+     positiva menor que 0,01 sube a 0,01; una raya 0 se conserva (puntos con extremo
+     redondo). Se aplica en `validate_and_repair` (se repara al abrir, sin error) y en
+     `Style::dash_pattern`, que usan el PNG y el SVG; así `[1e-30, 0]` o `[0, 1e-9]` ya no
+     dan «0 0» en el SVG y puntos en el PNG: los dos son continuos.
+   - Tope de `model::MAX_DASHES` = 10 000 rayas por forma (`Shape::dash_pattern`): si
+     longitud / (raya + hueco) lo supera, el trazo se dibuja continuo, igual en PNG y SVG
+     (la longitud se estima por exceso con el polígono de control). El valor guardado en
+     el archivo no cambia, solo cómo se dibuja; si se alarga o acorta la forma, vuelve a
+     depender del patrón. Elegido midiendo tiny-skia (`cargo test --release --test export --
+     --ignored --nocapture perf_dash_count`, una línea de 160 unidades en una mesa de
+     200 x 100): extremo plano, 1 000 rayas 0,8 ms, 10 000 → 4,5 ms, 100 000 → 22 ms,
+     800 000 → 120 ms; extremo redondo (el caso malo, crece más que lineal), 10 000 → 16 ms,
+     100 000 → 367 ms, 800 000 → 14,2 s. Con 10 000 el peor caso por forma queda en ~16 ms
+     en release, sin que el límite se note en un dibujo normal (una ruta de 5 000 unidades
+     con raya y hueco de 0,5 son 5 000 rayas).
+   - Pruebas: `microscopic_dash_exports_fast_and_svg_matches_png`,
+     `dash_count_limit_applies_to_long_shapes_the_same_in_svg_and_png`,
+     `tiny_dash_values_are_repaired_on_load`.
+
 **Hipótesis** (no verificadas)
 1. **Paridad PNG/SVG**: no hay rasterizador de SVG sin añadir una dependencia, así que no se
    compara el SVG rasterizado; se verifica que los atributos escritos (`dasharray`,
